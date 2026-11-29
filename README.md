@@ -7,7 +7,7 @@
   <img alt="Omarchy plugin" src="https://img.shields.io/badge/Omarchy-plugin-0c9793?style=flat-square">
   <img alt="Quickshell" src="https://img.shields.io/badge/Quickshell-QML-17a07e?style=flat-square">
   <img alt="bun" src="https://img.shields.io/badge/collector-bun-89e0b7?style=flat-square">
-  <img alt="47 tests" src="https://img.shields.io/badge/tests-47%20passing-52ca9a?style=flat-square">
+  <img alt="50 tests" src="https://img.shields.io/badge/tests-50%20passing-52ca9a?style=flat-square">
 </p>
 
 **InfoDash** paints a full live dashboard over your [Omarchy](https://omarchy.org) wallpaper: a CPU speedometer with a dial for every CPU, memory, GPU and storage gauges, USB topology, network and PCIe links, PipeWire routing, your tailnet, and the **AI coding sessions** running on this machine or on any other machine you can ssh to. One key hides your windows behind it. Another key shows or hides the panels.
@@ -248,6 +248,10 @@ QML plus a small bun collector. The plugin cannot be verified by unit tests alon
 ## Credits
 
 Built by [@nixfred](https://nixfred.com). Started from the overlay and wallpaper code of [Infomarchy](https://github.com/nixfred/infomarchy).
+
+Contributors:
+
+- [TechLuddite](https://github.com/TechLuddite) ([@gh_TechLuddite](https://x.com/gh_TechLuddite) on X): the HUD stays above the theme intro cover ([#1](https://github.com/nixfred/InfoDash/pull/1)) and hidden characters in the source are written as escapes ([#2](https://github.com/nixfred/InfoDash/pull/2)).
 
 ## License
 
