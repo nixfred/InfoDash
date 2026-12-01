@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 // Layout.js is a QML ".pragma library": strip the pragma and load it as plain JS.
 const src = readFileSync(new URL("../Layout.js", import.meta.url), "utf8").replace(/^\.pragma library.*$/m, "");
-const L: any = new Function(src + "; return { COLS, ROWS, MINS, defaults, ids, valid, sanitize, overlaps, clampRect, place, placeNear, copy, copyRect };")();
+const L: any = new Function(src + "; return { COLS, ROWS, MINS, defaults, ids, valid, sanitize, overlaps, clampRect, place, placeNear, copy, copyRect, rectKey };")();
 
 test("default layout is legal and tiles the whole grid", () => {
   const d = L.defaults();
@@ -135,4 +135,24 @@ test("an impossible placement is refused (null), never a broken layout", () => {
   const d = L.defaults();
   const r = L.place(d, "ledger", { x: 0, y: 0, w: 48, h: 24 });
   expect(r === null).toBe(true);
+});
+
+test("rectKey: pointer positions inside one cell share a key, so a drag recomputes once per cell, not once per event", () => {
+  const d = L.defaults();
+  expect(L.rectKey({ x: 4.2, y: 3.1, w: 10, h: 7 }, "cpu")).toBe(L.rectKey({ x: 3.6, y: 2.6, w: 10, h: 7 }, "cpu"));
+  expect(L.rectKey({ x: 4.2, y: 3.1, w: 10, h: 7 }, "cpu")).not.toBe(L.rectKey({ x: 5.2, y: 3.1, w: 10, h: 7 }, "cpu"));
+  // the key is the clamped rectangle: below the minimum or off the grid gives the same key as the clamp does
+  expect(L.rectKey({ x: -3, y: -3, w: 1, h: 1 }, "cpu")).toBe(`0,0,${L.MINS.cpu.w},${L.MINS.cpu.h}`);
+  // a 1.5 s drag at 125 Hz: the pointer moves half a cell per event along a path across the screen
+  const moved: Record<string, true> = {};
+  let events = 0, calls = 0, last = "";
+  for (let i = 0; i < 190; i++) {
+    const r = { x: d.cpu.x + i * 0.2, y: d.cpu.y + Math.sin(i / 20) * 3, w: d.cpu.w, h: d.cpu.h };
+    events++;
+    const k = L.rectKey(r, "cpu");
+    if (k === last) continue;
+    last = k; calls++; moved[k] = true;
+    L.placeNear(d, "cpu", r, 8);
+  }
+  expect(calls).toBeLessThan(events / 3);                                               // at most a third of the events reach placeNear
 });

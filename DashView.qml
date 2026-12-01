@@ -32,6 +32,9 @@ Item {
   readonly property var usb: s.usb || ({ controllers: [] })
   readonly property var audio: s.audio || ({ sinks: [], sources: [] })
   readonly property var fleet: s.fleet || []
+  readonly property var fleetAll: s.fleetAll || s.fleet || []      // an older seed file has no fleetAll
+  readonly property string tsState: s.tsState || ""
+  readonly property bool tsDown: tsState !== "" && tsState !== "Running"
   // agent sessions: a scan of this machine or of another tailnet host (see DashModel / Ai.js)
   readonly property string aiHost: desk ? desk.aiHost : ""
   readonly property var aiData: desk ? desk.aiData : null
@@ -43,7 +46,7 @@ Item {
   readonly property real aiStaleSec: aiStale && desk ? Math.max(0, Math.round((desk.nowMs - aiData.okTs) / 1000)) : 0
   function statusColor(st) { return st === "working" ? accent : (st === "blocked" ? danger : (st === "done" ? ok : dim)) }
   readonly property var led: s.ledger || ({})
-  readonly property var hist: s.hist || ({ cpuTemp: [], memGB: [], rootPct: [] })
+  readonly property var hist: s.hist || ({ memGB: [], rootPct: [] })
 
   // --- palette, all from the active Omarchy theme -----------------------------
   // HUD unit: screen-derived, times InfoDash's own text size setting (not the system font size)
@@ -87,11 +90,12 @@ Item {
   property string dragZone: ""                // "" = move, else l r t b tl tr bl br
   property var dragFree: ({ x: 0, y: 0, w: 0, h: 0 })   // the panel under the pointer (move only)
   property bool dragBad: false                // pointer is over a spot that cannot be satisfied
+  property string _dragKey: ""                // the cell rectangle the engine was last asked about: same key, same answer
   property bool ctrlHover: false
   property bool ctrlKey: false                // CTRL held, from key events (needs keyboard focus)
   readonly property bool dragging: dragId !== ""
   readonly property bool editing: dragging || ctrlKey || ctrlHover
-  readonly property var fleetOthers: (view.fleet || []).filter(function(f) { return f && !f.self })
+  readonly property var fleetOthers: (view.fleetAll || []).filter(function(f) { return f && !f.self })
   property bool hostMenuOpen: false
   property real hostMenuX: 0
   property real hostMenuY: 0
@@ -143,6 +147,7 @@ Item {
     view.dragZone = h.zone
     view.dragFree = view._startPx
     view.dragBad = false
+    view._dragKey = ""
     view.preview = Layout.copy(view.committed)
     view.dragId = h.id
   }
@@ -161,6 +166,9 @@ Item {
       if (z.indexOf("t") >= 0) { var top = Math.max(0, Math.min(s.y + s.h - m.h, Math.round(s.y + dyc))); r.y = top; r.h = s.y + s.h - top }
       if (z.indexOf("b") >= 0) r.h = Math.max(m.h, Math.min(Layout.ROWS - s.y, Math.round(s.h + dyc)))
     }
+    var key = z + "|" + Layout.rectKey(r, view.dragId)
+    if (key === view._dragKey) return             // same cell as the last event: nothing to recompute
+    view._dragKey = key
     var res = z === "" ? Layout.placeNear(view.committed, view.dragId, r, 8) : Layout.place(view.committed, view.dragId, r)
     if (res) { view.preview = res; view.dragBad = false } else view.dragBad = true
   }
@@ -271,7 +279,7 @@ Item {
             T { anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: parent.width * 0.5; horizontalAlignment: Text.AlignRight; text: modelData.online ? modelData.os : "OFFLINE"; sz: 9.5; u: view.u; mono: view.mono; c: modelData.online ? view.dim : view.danger }
           }
         }
-        T { visible: view.fleet.length === 0; text: "tailscale not answering"; sz: 10; u: view.u; mono: view.mono; c: view.dim }
+        T { visible: view.fleet.length === 0 || view.tsDown; text: view.tsDown ? "tailscale " + view.tsState.toLowerCase() : "tailscale not answering"; sz: 10; u: view.u; mono: view.mono; c: view.tsState === "Stopped" || view.tsState === "NeedsLogin" ? view.danger : view.dim }
       }
     }
 
@@ -576,15 +584,15 @@ Item {
         T { text: "POWER PROFILE"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u }
         Row {
           spacing: Math.round(6 * view.u)
-          Repeater { model: ledger.profiles; HudButton { v: view; label: String(modelData).toUpperCase(); active: view.led.powerProfile === modelData; sz: 9.5; onClicked: view.sh(["powerprofilesctl", "set", modelData]) } }
+          Repeater { model: ledger.profiles; HudButton { v: view; label: String(modelData).toUpperCase(); active: view.led.powerProfile === modelData; sz: 9.5; onClicked: view.sh(["busctl", "set-property", "net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", "ActiveProfile", "s", modelData]) } }
         }
-        T { text: "powerprofilesctl  ·  now " + (view.led.powerProfile || "--"); sz: 9; u: view.u; mono: view.mono; c: view.dim }
+        T { text: "now " + (view.led.powerProfile || "--"); sz: 9; u: view.u; mono: view.mono; c: view.dim }
       }
       // UPDATES
       Column {
         x: ledger.bw * 0.49; width: ledger.bw * 0.16; spacing: Math.round(4 * view.u)
         T { text: "UPDATES"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u }
-        T { text: view.led.updates === null || view.led.updates === undefined ? "checking..." : (view.led.updates + " pending"); sz: 13; u: view.u; mono: view.mono; c: view.led.updates > 0 ? view.accent : view.ink }
+        T { text: view.led.updates === null || view.led.updates === undefined ? (view.led.updatesDone ? "--" : "checking...") : (view.led.updates + " pending"); sz: 13; u: view.u; mono: view.mono; c: view.led.updates > 0 ? view.accent : view.ink }
         HudButton { v: view; label: "UPDATE"; onClicked: view.sh(["sh", "-c", "command -v omarchy-launch-floating-terminal-with-presentation >/dev/null && exec omarchy-launch-floating-terminal-with-presentation omarchy-update; exec xdg-terminal-exec omarchy-update"]) }
       }
       // TOGGLES
@@ -672,7 +680,7 @@ Item {
       id: hostMenu
       visible: view.hostMenuOpen
       z: 100
-      readonly property int cols: view.fleetOthers.length > 7 ? 2 : 1
+      readonly property int cols: Math.max(1, Math.min(3, Math.ceil(view.fleetOthers.length / 8)))      // eight to a column, three columns at most
       readonly property real cellW: Math.round(190 * view.u)
       x: Math.min(view.hostMenuX, Math.max(0, stage.width - width)); y: Math.min(view.hostMenuY, Math.max(0, stage.height - height))
       width: cols * cellW + (cols - 1) * Math.round(4 * view.u) + Math.round(14 * view.u)

@@ -1,12 +1,12 @@
 import { test, expect } from "bun:test";
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const src = readFileSync(new URL("../Ai.js", import.meta.url), "utf8").replace(/^\.pragma library.*$/m, "");
 const SCRIPT = readFileSync(new URL("../scan.sh", import.meta.url), "utf8");
-const A: any = new Function(src + "; return { sections, build, scanResult, scanError, working, ago, etime, homeShort, clean, findHerdrWindow, sshTarget };")();
+const A: any = new Function(src + "; return { sections, build, scanResult, scanError, working, ago, etime, homeShort, clean, findHerdrWindow, sshTarget, RUN_WRAP, FOCUS_WRAP, WIN_FIND_CMD, splitWindows, echoPush, isEcho };")();
 
 const agent = (o: any) => ({ agent: "claude", agent_status: "idle", cwd: "/p/a", pane_id: "w1:p1", workspace_id: "w1", terminal_title_stripped: "T", agent_session: { value: "id1" }, ...o });
 const scan = (agents: any[], ws: any[], proc = "", snip = "") =>
@@ -212,4 +212,90 @@ test("the stderr line replaces the error text but keeps rows and staleness", () 
   expect(e.okTs).toBe(5000);
   expect(A.scanError(ok, "box", "noise")).toBe(ok);     // a good scan has no error to replace
   expect(A.scanError(null, "box", "x")).toBeNull();
+});
+
+
+// ---- snippet decoding: one pass, the same answer JSON.parse would give
+const BS = "\\";
+test("an escaped backslash stays ONE backslash: C:\\new is not 'C:' and a line break, \\u0041 typed in text is not 'A'", () => {
+  expect(A.clean("C:" + BS + BS + "new and a" + BS + BS + "nb")).toBe("C:" + BS + "new and a" + BS + "nb");
+  expect(A.clean("type " + BS + BS + "u0041 here")).toBe("type " + BS + "u0041 here");
+});
+test("\\r \\b \\f become space, \\/ is a slash, a surrogate pair is one emoji", () => {
+  expect(A.clean("l1" + BS + "r" + BS + "nl2" + BS + "bX" + BS + "fY" + BS + "/Z")).toBe("l1 l2 X Y/Z");
+  expect(A.clean("emoji " + BS + "ud83d" + BS + "ude00 ok")).toBe("emoji \u{1F600} ok");
+});
+test("an escape the 300 character cut left half written is dropped, not shown", () => {
+  expect(A.clean("ends with " + BS)).toBe("ends with");
+  expect(A.clean("half " + BS + "u12")).toBe("half");
+  expect(A.clean("bad " + BS + "u12zz tail")).toBe("bad " + BS + "u12zz tail");        // not at the end: kept as it came
+});
+test("fuzz: clean() of any JSON-encoded text equals the text, controls turned to space and space collapsed", () => {
+  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const alphabet = ["a", "b", "n", "u", "0", "9", "f", " ", "\\", "\"", "/", "\n", "\t", "\r", "\b", "\f", "\u0001", "\u00e9", "\u202e", "\ud83d\ude00", "{", "}"];
+  const norm = (x: string) => x.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim();
+  for (let i = 0; i < 3000; i++) {
+    let x = ""; for (let k = Math.floor(rnd() * 30); k > 0; k--) x += alphabet[Math.floor(rnd() * alphabet.length)];
+    const enc = JSON.stringify(x).slice(1, -1);
+    expect(A.clean(enc)).toBe(norm(x));
+  }
+});
+test("the strip pattern is removed from the START only, as the settings say", () => {
+  expect(A.clean("hello Banner world", "Banner")).toBe("hello Banner world");
+  expect(A.clean("Banner hello Banner", "Banner")).toBe("hello Banner");
+  expect(A.clean("   [x]  hello", "\\[x\\]\\s*")).toBe("hello");                         // leading blanks do not hide the banner
+});
+
+// ---- the sh -c wrappers, run for real
+const sh = (wrap: string, ...cmd: string[]) => spawnSync("sh", ["-c", wrap, "sh", ...cmd], { encoding: "utf8", timeout: 20000 });
+test("FOCUS_WRAP hands back the command's OWN exit status: a failed herdr focus is not a success", () => {
+  expect(sh(A.FOCUS_WRAP, "true").status).toBe(0);
+  expect(sh(A.FOCUS_WRAP, "false").status).toBe(1);
+  expect(sh(A.FOCUS_WRAP, "sh", "-c", "exit 3").status).toBe(3);
+  expect(sh(A.FOCUS_WRAP, "no-such-command-xyz").status).not.toBe(0);
+  expect(sh(A.FOCUS_WRAP, "sh", "-c", "echo noise; echo more >&2").stdout).toBe("");  // nothing leaks into the model
+});
+test("RUN_WRAP caps what a command may print at 1 MiB", () => {
+  const r = sh(A.RUN_WRAP, "sh", "-c", "head -c 3000000 /dev/zero | tr '\\0' x");
+  expect(r.stdout.length).toBe(1048576);
+});
+test("RUN_WRAP gives a command that is not there no output and does not hang", () => {
+  const r = sh(A.RUN_WRAP, "no-such-command-xyz");
+  expect(r.stdout).toBe("");
+});
+
+// ---- window finding: the marker line, with fake hyprctl and ps
+function withFakeDesktop(title: string, fn: (out: string) => void) {
+  const dir = mkdtempSync(join(tmpdir(), "infodash-win-"));
+  try {
+    writeFileSync(join(dir, "clients.json"), JSON.stringify([{ address: "0xabc", pid: 100, title, mapped: true, hidden: false, focusHistoryID: 0 }], null, 2));
+    writeFileSync(join(dir, "hyprctl"), `#!/bin/sh\ncat ${dir}/clients.json\n`);
+    writeFileSync(join(dir, "ps"), "#!/bin/sh\nprintf '  100     1 kitty          kitty\\n  101   100 herdr          herdr\\n'\n");
+    chmodSync(join(dir, "hyprctl"), 0o755); chmodSync(join(dir, "ps"), 0o755);
+    fn(execFileSync("sh", ["-c", A.WIN_FIND_CMD], { encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } }));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+test("a window title that contains ##PS cannot break click-to-jump", () => {
+  for (const title of ["plain title", "notes ##PS draft", "##PS", "a\n##PS\nb"]) {       // the last one is JSON-escaped by hyprctl, never a real line
+    withFakeDesktop(title, (out) => {
+      const w = A.splitWindows(out);
+      expect(A.findHerdrWindow(w.clients, w.ps, "")).toBe("0xabc");
+    });
+  }
+});
+test("splitWindows with no marker, empty text or only the marker never throws", () => {
+  expect(A.splitWindows("[]")).toEqual({ clients: "[]", ps: "" });
+  expect(A.splitWindows("")).toEqual({ clients: "", ps: "" });
+  expect(A.splitWindows("\n##PS\n  1 0 init init\n")).toEqual({ clients: "", ps: "  1 0 init init\n" });
+  expect(A.findHerdrWindow(A.splitWindows("").clients, "", "")).toBe("");
+});
+
+// ---- settings echoes
+test("the echo of an OLDER write is recognised as ours, an outside change is not", () => {
+  let l: string[] = []; l = A.echoPush(l, "t1"); l = A.echoPush(l, "t2");
+  expect(A.isEcho(l, "t1")).toBe(true); expect(A.isEcho(l, "t2")).toBe(true); expect(A.isEcho(l, "other")).toBe(false);
+  expect(A.echoPush(["a", "b"], "a")).toEqual(["b", "a"]);                                // a repeat moves to the end, never doubles
+  for (let i = 0; i < 20; i++) l = A.echoPush(l, "w" + i);
+  expect(l).toHaveLength(8); expect(A.isEcho(l, "t1")).toBe(false);                        // only the last eight are kept
+  expect(A.isEcho(undefined, "x")).toBe(false);
 });

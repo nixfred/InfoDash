@@ -19,7 +19,7 @@ Item {
   property bool ready: false
   property string error: ""
   readonly property string collectorPath: Qt.resolvedUrl("collector.ts").toString().replace(/^file:\/\//, "")
-  readonly property string version: "0.2.6"
+  readonly property string version: "0.2.7"
 
   // --- layout store ------------------------------------------------------------
   // One file for every monitor: { "version": 1, "screens": { "DP-3": { panelId: {x,y,w,h} } } }.
@@ -63,6 +63,7 @@ Item {
   property string snippetStrip: ""
   property bool settingsReady: false         // the file has been read (or found missing): scans may start
   property string _lastWritten: ""           // the newest file content this instance knows (its own write or the last reload)
+  property var _echoes: []                   // the last few contents this instance wrote: the file-changed event of an OLDER write is not a change by someone else
   readonly property real fontMin: 0.8
   readonly property real fontMax: 1.5
   // Host names reach ssh, so only plain tailnet-style names are accepted (never a leading dash).
@@ -77,6 +78,7 @@ Item {
     for (var k in patch) cur[k] = patch[k]
     var t = JSON.stringify(cur, null, 1)
     root._lastWritten = t
+    root._echoes = Ai.echoPush(root._echoes, t, 8)
     settingsFile.setText(t)
   }
   function setSkin(id) {
@@ -106,8 +108,9 @@ Item {
     onLoadFailed: root.settingsReady = true
     onLoaded: {
       var t = text()
-      if (t === root._lastWritten) { root.settingsReady = true; return }      // the echo of our own write
+      if (t === root._lastWritten || Ai.isEcho(root._echoes, t)) { root.settingsReady = true; return }      // the echo of our own write, the newest or an older one
       root._lastWritten = t
+      root._echoes = []                                                       // someone else wrote: our older writes are history, so a later revert to one of them is a real change
       try {
         var o = JSON.parse(t)
         if (o && Skins.valid(o.skin)) root.skinId = o.skin
@@ -138,8 +141,11 @@ Item {
                                    "-o", "ControlPath=" + Quickshell.env("HOME") + "/.cache/infodash-ssh-%C",
                                    "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "ClearAllForwardings=yes",
                                    "-o", "PermitLocalCommand=no", "-o", "RequestTTY=no"]
-  // sh -c WRAP sh <command...>: run the command under `timeout` when it exists, cap what it may print
-  readonly property string _wrap: "T=; command -v timeout >/dev/null 2>&1 && T=\"timeout -k 2 15\"; $T \"$@\" | head -c 1048576"
+  // sh -c WRAP sh <command...>: run the command under `timeout` when it exists. _wrap also caps what it may
+  // print (its exit status is head's, so a scan is judged by its output); _focusWrap keeps the command's own
+  // exit status, which is how a focus that herdr refused is told from one that worked. Both are tested in Ai.js.
+  readonly property string _wrap: Ai.RUN_WRAP
+  readonly property string _focusWrap: Ai.FOCUS_WRAP
   Process { id: aiCacheDir; command: ["mkdir", "-p", Quickshell.env("HOME") + "/.cache"]; running: true }
   Timer {
     id: aiFetchTimer
@@ -193,11 +199,11 @@ Item {
   Timer { id: aiFocusWatchdog; interval: 15000; running: aiFocus.running; onTriggered: aiFocus.running = false }
   Process {
     id: winFind
-    command: ["sh", "-c", "hyprctl clients -j; echo '##PS'; ps -eo pid=,ppid=,comm=,args="]
+    command: ["sh", "-c", Ai.WIN_FIND_CMD]
     stdout: StdioCollector {
       onStreamFinished: {
-        var parts = String(text).split("##PS")
-        var addr = Ai.findHerdrWindow(parts[0], parts[1] || "", root.focusHost)
+        var w = Ai.splitWindows(String(text))      // never a bare split on "##PS": a window title can contain it
+        var addr = Ai.findHerdrWindow(w.clients, w.ps, root.focusHost)
         if (addr !== "" && /^0x[0-9a-f]+$/.test(addr)) { Hyprland.dispatch("hl.dsp.focus({ window = \"address:" + addr + "\" })"); root.focusJumped() }
       }
     }
@@ -207,7 +213,7 @@ Item {
     if (!/^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/.test(pane)) return false
     if (aiFocus.running) return false
     root.focusHost = root.aiHost
-    aiFocus.command = ["sh", "-c", root._wrap, "sh"].concat(root.aiHost === "" ? ["herdr", "agent", "focus", pane]
+    aiFocus.command = ["sh", "-c", root._focusWrap, "sh"].concat(root.aiHost === "" ? ["herdr", "agent", "focus", pane]
                                           : root._sshBase.concat(["--", root.aiHost, "herdr agent focus " + pane]))
     aiFocus.running = true
     return true

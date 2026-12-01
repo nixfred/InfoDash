@@ -1,0 +1,23 @@
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  bun-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun test
+  # Advisory: qmllint cannot resolve Quickshell or Omarchy's qs.* modules here, so it only shows syntax errors
+  # and obvious mistakes. It never fails the run.
+  qmllint:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y qt6-declarative-dev-tools
+      - run: |
+          L=$(command -v qmllint6 || command -v qmllint-qt6 || command -v qmllint || ls /usr/lib/qt6/bin/qmllint)
+          "$L" *.qml || true

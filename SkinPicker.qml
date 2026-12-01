@@ -62,7 +62,7 @@ Item {
         }
       }
     }
-    // InfoDash's own text size (independent of the system font size): 70% to 180%
+    // InfoDash's own text size (independent of the system font size): 80% to 150%
     Row {
       id: sizeRow
       x: Math.round(10 * sp.u); y: flow.y + flow.height + Math.round(8 * sp.u)

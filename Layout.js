@@ -49,6 +49,13 @@ function clampRect(r, id) {
   return { x: x, y: y, w: w, h: h }
 }
 
+// The cell rectangle a pointer position lands on, as a string. A drag reports the pointer many times per cell;
+// place() works on whole cells, so two positions with the same key give the same answer and the second can be skipped.
+function rectKey(r, id) {
+  var c = clampRect(r, id)
+  return c.x + "," + c.y + "," + c.w + "," + c.h
+}
+
 // Is the whole layout legal: every panel present, inside the grid, at least its minimum, no overlaps?
 function valid(layout) {
   var k = ids()

@@ -31,13 +31,26 @@ function etime(t) {                              // "123" seconds, or ps etime "
 function base(p) { return String(p || "").replace(/\/+$/, "").split("/").pop() }
 function normCwd(p) { return String(p || "").replace(/\/+$/, "") }
 
+// The text between the quotes of a JSON string, decoded in ONE pass so an escaped backslash stays one backslash
+// (C:\\new in the transcript is C:\new, not "C:" and a line break). \n \t \r \b \f become a space; an escape that
+// the 300 character cut left half written at the very end is dropped; any other escape is kept as it came.
+function unescapeJson(s) {
+  return s.replace(/\\(?:u([0-9a-fA-F]{4})|u[0-9a-fA-F]{0,3}$|([\s\S])|$)/g, function(m, hex, ch) {
+    if (hex) return String.fromCharCode(parseInt(hex, 16))
+    if (ch === undefined) return ""
+    if (ch === "n" || ch === "t" || ch === "r" || ch === "b" || ch === "f") return " "
+    if (ch === "\"" || ch === "\\" || ch === "/") return ch
+    return m
+  })
+}
+
 // Text that came from a transcript or a remote host: decode JSON escapes, drop control and
-// bidirectional-override characters, apply the user's optional strip pattern, collapse space.
+// bidirectional-override characters, collapse space, then remove the user's optional strip pattern from
+// the START of what is left (anchored, as the settings say) and tidy again.
 function clean(s, strip) {
-  s = String(s || "").replace(/\\u([0-9a-fA-F]{4})/g, function(m, h) { return String.fromCharCode(parseInt(h, 16)) })
-  s = s.replace(/\\n/g, " ").replace(/\\t/g, " ").replace(/\\"/g, "\"").replace(/\\\\/g, "\\")
-  s = s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ")
-  if (strip) { try { s = s.replace(new RegExp(strip), "") } catch (e) {} }
+  s = unescapeJson(String(s || ""))
+  s = s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim()
+  if (strip) { try { s = s.replace(new RegExp("^(?:" + strip + ")"), "") } catch (e) {} }
   return s.replace(/\s+/g, " ").trim()
 }
 function shortModel(m) { return String(m || "").replace(/^claude-/, "") }
@@ -102,6 +115,35 @@ function build(text, opts) {
   extras.sort(function(x, y) { return x.ageSec - y.ageSec })
   return rows.concat(extras)
 }
+
+// --- the shell glue DashModel runs, here so the tests can run it -----------------------------------------
+// Both wrappers run a command under `timeout` when the host has it (sh -c WRAP sh <command...>).
+// RUN_WRAP also caps what the command may print. Its pipe makes the exit status head's, so a scan is judged
+// by whether ##NOW came back, never by the status. FOCUS_WRAP has no pipe: `exec` keeps the command's own exit
+// status, and that status is what says whether herdr really focused the pane.
+var TIMEOUT = "T=; command -v timeout >/dev/null 2>&1 && T=\"timeout -k 2 15\"; "
+var RUN_WRAP = TIMEOUT + "$T \"$@\" | head -c 1048576"
+var FOCUS_WRAP = TIMEOUT + "exec $T \"$@\" >/dev/null 2>&1"
+
+// hyprctl's window list, an empty line, a line that is only "##PS", then the process table. A window title can
+// hold any text, "##PS" included (any web page sets its own title), so splitWindows cuts only at the marker on a
+// line of its own: hyprctl's JSON writes a newline inside a title as \n, so a title can never make that line.
+var WIN_FIND_CMD = "hyprctl clients -j; echo; echo '##PS'; ps -eo pid=,ppid=,comm=,args="
+function splitWindows(text) {
+  text = String(text || "")
+  var i = text.indexOf("\n##PS\n")
+  return i < 0 ? { clients: text, ps: "" } : { clients: text.slice(0, i), ps: text.slice(i + 6) }
+}
+
+// settings.json is shared by two instances, and each write of ours comes back as a file-changed event. Remember
+// the last few contents this instance wrote, so the echo of an OLDER write (two quick clicks on A+) is not taken
+// for a change someone else made.
+function echoPush(list, text, max) {
+  var out = (list || []).filter(function(t) { return t !== text })
+  out.push(text)
+  return out.slice(-(max || 8))
+}
+function isEcho(list, text) { return (list || []).indexOf(text) >= 0 }
 
 // The panel state after one scan of `host`. A scan that fails (ssh dropped, host asleep) keeps the last
 // good rows and marks them stale, so a lost link is never mistaken for "no sessions" or "idle".

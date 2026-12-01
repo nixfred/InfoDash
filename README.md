@@ -7,7 +7,7 @@
   <img alt="Omarchy plugin" src="https://img.shields.io/badge/Omarchy-plugin-0c9793?style=flat-square">
   <img alt="Quickshell" src="https://img.shields.io/badge/Quickshell-QML-17a07e?style=flat-square">
   <img alt="bun" src="https://img.shields.io/badge/collector-bun-89e0b7?style=flat-square">
-  <img alt="50 tests" src="https://img.shields.io/badge/tests-50%20passing-52ca9a?style=flat-square">
+  <a href="https://github.com/nixfred/InfoDash/actions/workflows/test.yml"><img alt="tests" src="https://img.shields.io/github/actions/workflow/status/nixfred/InfoDash/test.yml?branch=main&style=flat-square&label=tests"></a>
 </p>
 
 **InfoDash** paints a full live dashboard over your [Omarchy](https://omarchy.org) wallpaper: a CPU speedometer with a dial for every CPU, memory, GPU and storage gauges, USB topology, network and PCIe links, PipeWire routing, your tailnet, and the **AI coding sessions** running on this machine or on any other machine you can ssh to. One key hides your windows behind it. Another key shows or hides the panels.
@@ -30,7 +30,7 @@
 | **Summon overlay** | A fullscreen twin of the dashboard that appears over whatever you are doing, and a clear-desk mode that hides the current app behind it. |
 | **Its own text size** | A text size control for InfoDash alone (80% to 150%), separate from the system font. |
 | **One brightness** | All text is the same brightness. Hierarchy comes from size, weight and caps, never from dimming. |
-| **Read-only** | The collector only reads `/proc`, `/sys` and a few status commands. It writes nothing outside its own settings folder. |
+| **Read-only** | The collector only reads `/proc`, `/sys` and a few status commands. It writes nothing outside its own settings folder. A GPU that is asleep (PCI runtime suspend) is shown as asleep and left alone, so the dashboard never keeps a laptop's discrete GPU awake. |
 
 ## The nine skins
 
@@ -91,9 +91,10 @@ InfoDash shows what it can find and skips the rest.
 | Tool | Used for |
 |---|---|
 | `tailscale` | the fleet panel, and AI sessions from other machines |
-| `nvidia-smi` | NVIDIA GPU panel |
+| `nvidia-smi` | NVIDIA GPU panel (not called while the GPU sleeps) |
 | `pactl` | the PipeWire panel |
-| `checkupdates` | the pending-updates count |
+| `checkupdates` | the pending-updates count (`--` when it is missing or fails) |
+| `busctl` and power-profiles-daemon | the power profile and its three buttons |
 | `herdr` | click a session to jump to it |
 
 ---
@@ -134,7 +135,7 @@ Rows are ordered blocked, then working, then idle, then done, newest first. Agen
 
 **When the link drops.** If the ssh connection to the scanned host fails while you are watching it, the panel keeps the last sessions it saw instead of clearing them, and says so: the tag becomes `LINK LOST`, a red line next to the host chip shows how long ago the host was last seen, every row reads `LAST SEEN WORKING` (or idle, or blocked) instead of a live status, the working dot stops pulsing, and rows stop being clickable. A host that is up and idle never looks like that. The next successful scan, every 5 seconds, puts the live view back.
 
-**Looking at another machine.** Click the `HOST` chip and pick any machine on your tailnet. InfoDash runs the scan there over `ssh` (a persistent, non-interactive connection), so you can watch the work happening on a build box while you sit at your laptop.
+**Looking at another machine.** Click the `HOST` chip and pick any machine on your tailnet that is up (the machines that are up are listed first, up to 24). InfoDash runs the scan there over `ssh` (a persistent, non-interactive connection), so you can watch the work happening on a build box while you sit at your laptop.
 
 **Click to jump.** Clicking a row that is open in herdr does two things: it selects that session in herdr on the machine where it runs, then finds the herdr window on *your* machine and focuses it. If the session is not in herdr, nothing happens (InfoDash never opens one for you).
 
@@ -166,9 +167,9 @@ The window is found by what is running inside it (a herdr client, or an `ssh` to
 | `skin` | one of `startrek cyberpunk steampunk deco 8bit blueprint nostromo cassette diesel` |
 | `fontScale` | InfoDash text and UI size, 0.8 to 1.5 |
 | `aiHost` | tailnet host whose AI sessions are shown; empty means this machine |
-| `fleet` | optional list of tailnet host names to pin in the fleet panel (default: the first 8 peers) |
+| `fleet` | optional list of tailnet host names to pin in the fleet panel (default: this machine, then the machines that are up, 8 in all) |
 | `fleetIgnore` | optional list of tailnet host names never to show, for example a machine that belongs to another network |
-| `snippetStrip` | optional regular expression removed from the start of each last-message snippet, for agents that begin every reply with a banner |
+| `snippetStrip` | optional regular expression removed from the start of each last-message snippet, for agents that begin every reply with a banner. It only ever matches at the very start. |
 
 Panel layouts are in `layout.json` in the same folder, one layout per monitor name.
 
@@ -220,7 +221,7 @@ flowchart LR
 - Remote scans use your normal ssh setup with `BatchMode`: they never prompt and never store a password. They run with agent, X11 and port forwarding off, under a timeout, with the output size capped.
 - Text that came from a transcript or a remote machine is shown as plain text, with control and bidirectional-override characters removed.
 - The two header links open only the addresses written in the code, in your default browser.
-- The collector never writes outside its settings folder and the runtime directory.
+- The collector never writes outside its settings folder and the runtime directory. The snapshot the overlay paints its first frame from lives in the runtime directory with mode `0600`.
 
 ## Troubleshooting
 
@@ -240,10 +241,10 @@ flowchart LR
 ## Development
 
 ```sh
-bun test      # layout engine, AI-session parsing, window matching, the scan script
+bun test      # layout engine, AI-session parsing, window matching, the scan script, the collector against fake tools and a fake /sys
 ```
 
-QML plus a small bun collector. The plugin cannot be verified by unit tests alone: try changes in a throwaway Omarchy VM before your desktop. Pull requests and issues are welcome at [github.com/nixfred/InfoDash](https://github.com/nixfred/InfoDash).
+QML plus a small bun collector. The shell and parsing glue the QML runs (`Ai.js`) is pure and tested, and every test runs in CI on each push, but the QML itself cannot be verified by unit tests: try changes in a throwaway Omarchy VM before your desktop. Pull requests and issues are welcome at [github.com/nixfred/InfoDash](https://github.com/nixfred/InfoDash).
 
 ## Credits
 

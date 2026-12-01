@@ -8,10 +8,10 @@
 //   --fleet pins tailnet hosts to show (by tailscale host or DNS name); without it the first 8 peers are shown.
 //   --ignore names tailnet hosts that are never shown, pinned or not.
 
-import { readFileSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { hostname, homedir } from "node:os";
-import { rename } from "node:fs/promises";
-import { pickFleet } from "./fleet.ts";
+import { rename, writeFile } from "node:fs/promises";
+import { pickFleet, listFleet } from "./fleet.ts";
 import { POWER_PROFILE_CMD, parseActiveProfile } from "./power.ts";
 
 const argv = process.argv.slice(2);
@@ -22,6 +22,7 @@ const FLEET = names(opt("--fleet", ""));
 const IGNORE = names(opt("--ignore", ""));
 const ONCE = argv.includes("--once");
 const HISTORY = 45;
+const SYS = process.env.INFODASH_SYSFS || "/sys";            // the GPU code reads here; the tests point it at a fake tree
 
 // ---------------------------------------------------------------- helpers
 const rd = (p: string): string => { try { return readFileSync(p, "utf8").trim(); } catch { return ""; } };
@@ -91,7 +92,7 @@ loadPciNames();
 
 // ---------------------------------------------------------------- cpu
 let prevCpu: { total: number; idle: number }[] = [];
-function cpu(hist: number[]) {
+function cpu() {
   const stat = rd("/proc/stat").split("\n").filter((l) => /^cpu\d*\s/.test(l));
   const cur = stat.map((l) => { const f = l.split(/\s+/).slice(1).map(Number); const idle = f[3] + (f[4] || 0); return { total: f.slice(0, 8).reduce((a, b) => a + b, 0), idle }; });
   const busy = cur.map((c, i) => { const p = prevCpu[i]; if (!p) return 0; const dt = c.total - p.total; return dt > 0 ? Math.max(0, Math.min(100, Math.round(100 * (1 - (c.idle - p.idle) / dt)))) : 0; });
@@ -148,30 +149,37 @@ const storage = cached(10000, { mounts: [] as any[], nvme: [] as any[] }, async 
 });
 
 // ---------------------------------------------------------------- gpu
+// A GPU in PCI runtime suspend is left asleep: nvidia-smi and the amdgpu/i915 sysfs files wake it, and on a hybrid
+// laptop that keeps the discrete GPU powered for as long as the dashboard is up. Reading power/runtime_status
+// itself does not wake the device.
+const drmCards = () => ls(`${SYS}/class/drm`).filter((d) => /^card\d+$/.test(d)).map((c) => ({ card: `${SYS}/class/drm/${c}`, dev: `${SYS}/class/drm/${c}/device` })).filter((x) => rd(`${x.dev}/class`).startsWith("0x03"));
+const asleep = (dev: string) => rd(`${dev}/power/runtime_status`) === "suspended";
 const nvidia = cached(3000, [] as any[], async () => {
+  const nv = drmCards().filter((x) => rd(`${x.dev}/vendor`) === "0x10de");
+  if (nv.length === 0 || nv.every((x) => asleep(x.dev))) return [];             // no NVIDIA card, or every one of them is asleep: do not wake it
   const out = await run(["nvidia-smi", "--query-gpu=pci.bus_id,name,temperature.gpu,utilization.gpu,power.draw,clocks.sm,memory.used,memory.total", "--format=csv,noheader,nounits"], 3000);
   return out.split("\n").filter(Boolean).map((l) => l.split(",").map((s) => s.trim())).filter((f) => f.length >= 8).map((f) => { return { slot: f[0].toLowerCase().slice(-12), name: f[1], tempC: num(f[2]), loadPct: num(f[3]), powerW: num(f[4]), clockMHz: num(f[5]), vramUsedMB: num(f[6]), vramTotalMB: num(f[7]) }; });
 });
 function gpus() {
   const names = pciNames(), nv = nvidia(), out: any[] = [];
-  for (const c of ls("/sys/class/drm").filter((d) => /^card\d+$/.test(d))) {
-    const dev = `/sys/class/drm/${c}/device`;
-    if (!rd(`${dev}/class`).startsWith("0x03")) continue;
-    const slot = base(rl(dev)), vendor = rd(`${dev}/vendor`), n = nv.find((x) => x.slot === slot);
+  for (const { card, dev } of drmCards()) {
+    const sleeping = asleep(dev);
+    const slot = base(rl(dev)), vendor = rd(`${dev}/vendor`), n = sleeping ? undefined : nv.find((x) => x.slot === slot);
     const hw = ls(`${dev}/hwmon`)[0], hd = hw ? `${dev}/hwmon/${hw}` : "";
     const g: any = { slot, vendor: vendor === "0x10de" ? "nvidia" : vendor === "0x1002" ? "amd" : vendor === "0x8086" ? "intel" : "other",
       name: n?.name || names.get(slot)?.name || slot, primary: rd(`${dev}/boot_vga`) === "1", tempC: null, loadPct: null, powerW: null, clockMHz: null, vramUsedMB: null, vramTotalMB: null, note: "" };
-    if (n) Object.assign(g, n, { slot, vendor: "nvidia", primary: g.primary });
+    if (sleeping) g.note = "asleep (runtime suspend)";
+    else if (n) Object.assign(g, n, { slot, vendor: "nvidia", primary: g.primary });
     else {
       g.tempC = hd ? milli(`${hd}/temp1_input`) : null;
       const pw = hd ? num(rd(`${hd}/power1_average`) || rd(`${hd}/power1_input`)) : null; g.powerW = pw === null ? null : pw / 1e6;
       const fq = hd ? num(rd(`${hd}/freq1_input`)) : null;
-      g.clockMHz = fq !== null ? fq / 1e6 : num(rd(`/sys/class/drm/${c}/gt_cur_freq_mhz`));
+      g.clockMHz = fq !== null ? fq / 1e6 : num(rd(`${card}/gt_cur_freq_mhz`));
       g.loadPct = num(rd(`${dev}/gpu_busy_percent`));
       const vu = num(rd(`${dev}/mem_info_vram_used`)), vt = num(rd(`${dev}/mem_info_vram_total`));
       if (vu !== null && vt) { g.vramUsedMB = vu / 1048576; g.vramTotalMB = vt / 1048576; }
     }
-    if (g.tempC === null && g.loadPct === null && g.powerW === null) g.note = "sensors unavailable";
+    if (!sleeping && g.tempC === null && g.loadPct === null && g.powerW === null) g.note = "sensors unavailable";
     out.push(g);
   }
   return out.sort((a, b) => Number(b.primary) - Number(a.primary));
@@ -254,24 +262,14 @@ const audio = cached(5000, { sinks: [] as any[], sources: [] as any[], monitors:
 });
 
 // ---------------------------------------------------------------- fleet (tailscale)
-const fleet = cached(15000, [] as any[], async () => {
-  const j = json(await run(["tailscale", "status", "--json"], 4000)); if (!j) return [];
+// rows = the panel (pinned hosts, or you then the machines that are up); all = every machine the AI host picker may offer;
+// state = tailscale's BackendState, so a stopped tailscale is not shown as a fleet that is all up.
+const fleet = cached(15000, { rows: [] as any[], all: [] as any[], state: "" }, async () => {
+  const j = json(await run(["tailscale", "status", "--json"], 4000)); if (!j) return { rows: [], all: [], state: "" };
+  const state = String(j.BackendState || ""), running = state === "" || state === "Running";
   const peers = [j.Self, ...Object.values(j.Peer || {})].filter(Boolean) as any[];
-  const rows = peers.map((p) => ({ name: String(p.HostName || "").toLowerCase(), dns: String(p.DNSName || "").split(".")[0].toLowerCase(), online: p === j.Self ? true : p.Online === true, os: p.OS || "", ip: (p.TailscaleIPs || [])[0] || "", self: p === j.Self, lastSeen: p.LastSeen || "" }));
-  return pickFleet(rows, FLEET, IGNORE);
-});
-
-// ---------------------------------------------------------------- ai agents (/proc)
-const AGENTS = /^(claude|codex|gemini|grok|opencode|aider|cursor-agent|hermes)$/;
-const ai = cached(4000, { sessions: [] as any[] }, async () => {
-  const up = num(rd("/proc/uptime").split(" ")[0]) ?? 0, out: any[] = [];
-  for (const pid of ls("/proc").filter((d) => /^\d+$/.test(d))) {
-    const comm = rd(`/proc/${pid}/comm`); if (!AGENTS.test(comm)) continue;
-    const cwd = (() => { try { return readlinkSync(`/proc/${pid}/cwd`); } catch { return ""; } })();
-    const st = rd(`/proc/${pid}/stat`).replace(/^.*\)\s+/, "").split(" "), start = Number(st[19]) / 100;
-    out.push({ provider: comm, pid: Number(pid), cwd, project: base(cwd) || "?", ageSec: Math.max(0, Math.round(up - start)) });
-  }
-  return { sessions: out.sort((a, b) => a.ageSec - b.ageSec).slice(0, 8) };
+  const rows = peers.map((p) => ({ name: String(p.HostName || "").toLowerCase(), dns: String(p.DNSName || "").split(".")[0].toLowerCase(), online: running && (p === j.Self ? true : p.Online === true), os: p.OS || "", self: p === j.Self }));
+  return { rows: pickFleet(rows, FLEET, IGNORE), all: listFleet(rows, IGNORE), state };
 });
 
 // ---------------------------------------------------------------- ledger
@@ -279,23 +277,23 @@ const ledger = cached(5000, { theme: "", powerProfile: "", nightlight: null as b
   const [th, pp, nl] = await Promise.all([run(["omarchy-theme-current"], 2000), run(POWER_PROFILE_CMD, 2000), run(["omarchy-toggle-nightlight", "--status"], 2000)]);
   return { theme: th.trim() || rd(`${homedir()}/.local/state/omarchy/current/theme.name`), powerProfile: parseActiveProfile(pp), nightlight: (json(nl) || {}).enabled ?? null };
 });
-const updates = cached(900000, { count: null as number | null }, async () => {
+const updates = cached(900000, { count: null as number | null, done: false }, async () => {
   const out = await runRaw(["checkupdates", "--nocolor"], 60000, [0, 2]);   // exit 2 = nothing to update; anything else (or a timeout) = unknown
-  return { count: out === null ? null : out.split("\n").filter(Boolean).length };
+  return { count: out === null ? null : out.split("\n").filter(Boolean).length, done: true };
 });
 
 // ---------------------------------------------------------------- tick
-const hist = { cpuTemp: [] as number[], memGB: [] as number[], rootPct: [] as number[] };
+const hist = { memGB: [] as number[], rootPct: [] as number[] };
 const push = (a: number[], v: number | null | undefined) => { if (v === null || v === undefined) return; a.push(Math.round(v * 10) / 10); if (a.length > HISTORY) a.shift(); };
 
 function snapshot() {
-  const c = cpu(hist.cpuTemp), m = mem(), st = storage();
-  push(hist.cpuTemp, c.tempC); push(hist.memGB, m.usedGB);
+  const c = cpu(), m = mem(), st = storage(), f = fleet(), up = updates();
+  push(hist.memGB, m.usedGB);
   push(hist.rootPct, (st.mounts.find((x: any) => x.mount === "/") || st.mounts[0] || {}).pct);
   return {
     v: 1, ts: Date.now(), host: hostname().split(".")[0], uptimeSec: Math.round(num(rd("/proc/uptime").split(" ")[0]) ?? 0),
-    cpu: c, mem: m, gpus: gpus(), storage: st, net: net(), pcie: pcie(), usb: usb(), audio: audio(), fleet: fleet(), ai: ai(),
-    ledger: { ...ledger(), updates: updates().count }, hist,
+    cpu: c, mem: m, gpus: gpus(), storage: st, net: net(), pcie: pcie(), usb: usb(), audio: audio(), fleet: f.rows, fleetAll: f.all, tsState: f.state,
+    ledger: { ...ledger(), updates: up.count, updatesDone: up.done }, hist,
   };
 }
 
@@ -318,7 +316,7 @@ function tick() {
   try {
     const line = JSON.stringify(snapshot());
     process.stdout.write(line + "\n");
-    if (SEED) Bun.write(SEED + ".tmp." + process.pid, line, { mode: 0o600 }).then(() => rename(SEED + ".tmp." + process.pid, SEED)).catch(() => {});
+    if (SEED) writeFile(SEED + ".tmp." + process.pid, line, { mode: 0o600 }).then(() => rename(SEED + ".tmp." + process.pid, SEED)).catch(() => {});
   } catch (e) { console.error(String(e)); }
   tickBusy = false;
 }
