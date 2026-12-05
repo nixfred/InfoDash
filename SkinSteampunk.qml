@@ -17,7 +17,7 @@ Item {
   readonly property real bodyH: height - bodyY - Math.round(18 * u)
   readonly property real bannerW: Math.min(width * 0.78, tmTitle.advanceWidth + Math.round(58 * u))
 
-  Rectangle { anchors.fill: parent; radius: Math.round(10 * f.u); color: f.v ? Hud.rgba(f.v.bg, 0.64) : "#000"
+  Rectangle { anchors.fill: parent; radius: Math.round(10 * f.u); color: f.v ? Hud.rgba(f.v.bg, f.v.panelAlpha) : "#000"
               border.width: Math.max(2, Math.round(3 * f.u)); border.color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.5) }
   Rectangle { x: Math.round(6 * f.u); y: Math.round(6 * f.u); width: f.width - 2 * x; height: f.height - 2 * y; radius: Math.round(6 * f.u)
               color: "transparent"; border.width: 1; border.color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.28) }

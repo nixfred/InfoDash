@@ -29,7 +29,7 @@ Item {
     anchors.fill: parent
     preferredRendererType: Shape.CurveRenderer
     ShapePath {
-      fillColor: f.v ? Hud.rgba(f.v.bg, 0.62) : "#000"
+      fillColor: f.v ? Hud.rgba(f.v.bg, f.v.panelAlpha) : "#000"
       strokeColor: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.8); strokeWidth: Math.max(1.5, 1.5 * f.u)
       PathPolyline { path: f.outline(Math.round(1 * f.u), f.width, f.height) }
     }

@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
+import "Hud.js" as Hud
 
 // SUPER+D: `omarchy-shell shell toggle nixfred.infodash '{}'` hides the current app behind
 // a clear background with infodash on it (and brings the app back). The shell calls
@@ -21,7 +22,7 @@ Scope {
   Connections { target: dash; function onFocusJumped() { root.close() } }
 
   property string background: ""
-  readonly property real wallpaperOpacity: 0.32
+  readonly property real scrimAlpha: root.panelsVisible ? Hud.backdropScrimAlpha(dash.transparency) : 0
   readonly property bool videoBackground: root.isVideo(root.background)
   function isVideo(path) {
     if (typeof Util.isVideoPath === "function") return Util.isVideoPath(path)
@@ -69,18 +70,20 @@ Scope {
         id: keyCatcher
         anchors.fill: parent
         color: dash.themeBackground
-        Item {
+        WaveWallpaper {
           anchors.fill: parent
-          opacity: root.panelsVisible ? root.wallpaperOpacity : 1.0
-          WaveWallpaper {
-            anchors.fill: parent
-            visible: !root.videoBackground
-            source: root.videoBackground ? "" : Util.fileUrl(root.background)
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            cache: true
-            playing: root.opened
-          }
+          visible: !root.videoBackground
+          source: root.videoBackground ? "" : Util.fileUrl(root.background)
+          fillMode: Image.PreserveAspectCrop
+          asynchronous: true
+          cache: true
+          playing: root.opened
+        }
+        Rectangle {
+          anchors.fill: parent
+          visible: root.scrimAlpha > 0.001
+          color: dash.themeBackground
+          opacity: root.scrimAlpha
         }
         focus: root.opened
         Keys.onEscapePressed: { if (dashView.dragging || dashView.popupOpen) dashView.keyPress(Qt.Key_Escape); else root.close() }

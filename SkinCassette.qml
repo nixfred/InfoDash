@@ -18,12 +18,12 @@ Item {
   readonly property real bodyW: width - 2 * bodyX
   readonly property real bodyH: height - bodyY - Math.round(18 * u)
 
-  Rectangle { anchors.fill: parent; radius: Math.round(9 * f.u); color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.11)
+  Rectangle { anchors.fill: parent; radius: Math.round(9 * f.u); color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.11 * Math.max(0.15, f.v ? f.v.panelAlpha : 0.32))
               border.width: 1; border.color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.45) }
   Rectangle { x: 1; y: 1; width: parent.width - 2; height: parent.height - 2; radius: Math.round(8 * f.u); color: "transparent"; border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.07) }
   // recessed screen
   Rectangle { x: f.sx; y: f.sy; width: f.width - 2 * f.sx; height: f.height - f.sy - Math.round(12 * f.u); radius: Math.round(4 * f.u)
-              color: f.v ? Hud.rgba(f.v.bg, 0.88) : "#000"; border.width: 2; border.color: Qt.rgba(0, 0, 0, 0.45) }
+              color: f.v ? Hud.rgba(f.v.bg, f.v.panelAlpha) : "#000"; border.width: 2; border.color: Qt.rgba(0, 0, 0, 0.45) }
   Rectangle { x: f.sx + 2; y: f.sy + 2; width: f.width - 2 * f.sx - 4; height: f.height - f.sy - Math.round(12 * f.u) - 4; radius: Math.round(3 * f.u); color: "transparent"; border.width: 1; border.color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.12) }
   // screws
   Repeater { model: 4

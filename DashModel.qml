@@ -7,6 +7,7 @@ import qs.Commons as Commons
 import "Layout.js" as Layout
 import "Skins.js" as Skins
 import "Ai.js" as Ai
+import "Hud.js" as Hud
 
 // One data model per surface. Runs collector.ts as a single long-lived process
 // (one JSON line per tick) and exposes the active Omarchy theme as colours, so
@@ -19,7 +20,7 @@ Item {
   property bool ready: false
   property string error: ""
   readonly property string collectorPath: Qt.resolvedUrl("collector.ts").toString().replace(/^file:\/\//, "")
-  readonly property string version: "0.2.7"
+  readonly property string version: "0.2.8"
 
   // --- layout store ------------------------------------------------------------
   // One file for every monitor: { "version": 1, "screens": { "DP-3": { panelId: {x,y,w,h} } } }.
@@ -52,12 +53,14 @@ Item {
   // --- settings: global, shared by desk and overlay through one watched file -------------
   // ~/.config/omarchy/infodash/settings.json
   //   { "skin": id, "aiHost": "" | host name, "fontScale": 0.8 to 1.5,
+  //     "transparency": 0.0 to 1.0  (0 = opaque high-contrast, 1 = crystal-clear over wallpaper),
   //     "fleet": ["host", ...]  (tailnet hosts to pin in the fleet panel; default: the first 8 peers),
   //     "fleetIgnore": ["host", ...]  (tailnet hosts that are never shown),
   //     "snippetStrip": "regex"  (removed from the start of each last-said snippet) }
   property string skinId: Skins.DEFAULT
   property string aiHost: ""                 // "" = agent sessions of THIS machine
   property real fontScale: 1.0               // InfoDash's own text/UI size, independent of the system font size
+  property real transparency: Hud.DEFAULT_TRANSPARENCY // real-time HUD transparency over wallpaper (0..1)
   property var fleet: []
   property var fleetIgnore: []
   property string snippetStrip: ""
@@ -66,6 +69,9 @@ Item {
   property var _echoes: []                   // the last few contents this instance wrote: the file-changed event of an OLDER write is not a change by someone else
   readonly property real fontMin: 0.8
   readonly property real fontMax: 1.5
+  readonly property real transparencyMin: 0.0
+  readonly property real transparencyMax: 1.0
+  Timer { id: saveTransparencyTimer; interval: 150; onTriggered: root.saveSettings({ transparency: root.transparency }) }
   // Host names reach ssh, so only plain tailnet-style names are accepted (never a leading dash).
   function validHost(h) { return h === "" || /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(h) }
   // Write only the given keys, merged into the newest known content, so an instance holding a stale
@@ -91,6 +97,15 @@ Item {
     root.fontScale = Math.round(Math.max(root.fontMin, Math.min(root.fontMax, v)) * 100) / 100
     root.saveSettings({ fontScale: root.fontScale }); return true
   }
+  function setTransparency(v, commitNow) {
+    v = Number(v)
+    if (!isFinite(v)) return false
+    var next = Hud.clampTransparency(v)
+    root.transparency = next
+    if (commitNow === false) saveTransparencyTimer.restart()
+    else { saveTransparencyTimer.stop(); root.saveSettings({ transparency: next }) }
+    return true
+  }
   function setAiHost(h) {
     h = String(h || "").trim()
     if (!root.validHost(h)) return false
@@ -115,6 +130,7 @@ Item {
         var o = JSON.parse(t)
         if (o && Skins.valid(o.skin)) root.skinId = o.skin
         if (o && typeof o.fontScale === "number" && o.fontScale >= root.fontMin && o.fontScale <= root.fontMax) root.fontScale = o.fontScale
+        if (o && typeof o.transparency === "number" && o.transparency >= root.transparencyMin && o.transparency <= root.transparencyMax) root.transparency = Hud.clampTransparency(o.transparency)
         if (o && typeof o.aiHost === "string" && root.validHost(o.aiHost) && o.aiHost !== root.aiHost) { root.aiHost = o.aiHost; root.aiData = null; root.kickScan() }
         function hostList(a) { return Array.isArray(a) ? a.filter(function(h) { return typeof h === "string" && h !== "" && root.validHost(h) }).slice(0, 16) : [] }
         if (o) { root.fleet = hostList(o.fleet); root.fleetIgnore = hostList(o.fleetIgnore) }

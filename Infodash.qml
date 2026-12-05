@@ -7,6 +7,7 @@ import qs.Commons
 import qs.Commons as Commons
 import "bar-insets.js" as BarInsets
 import "Skins.js" as Skins
+import "Hud.js" as Hud
 
 // Background-layer host. Replaces omarchy.background (manifest clonedFrom), so the
 // theme's wallpaper is still shown, dimmed, behind the live dashboard, and
@@ -26,8 +27,8 @@ Scope {
   readonly property string home: Quickshell.env("HOME")
   readonly property string currentBackgroundLink: home + "/.local/state/omarchy/current/background"
   property string background: ""
-  property real wallpaperOpacity: 0.32
   property bool dashboardVisible: true
+  readonly property real scrimAlpha: root.dashboardVisible ? Hud.backdropScrimAlpha(dash.transparency) : 0
   property var deskView: null
 
   DashModel {
@@ -147,8 +148,10 @@ Scope {
     function aiSessions(): string { return JSON.stringify(dash.aiData || { host: dash.aiHost, pending: true }) }
     function focusAi(pane: string): string { return dash.focusAiPane(pane) ? "sent" : "rejected (bad pane id or busy)" }
     function getDashboardVisible(): string { return root.dashboardVisible ? "true" : "false" }
-    function setWallpaperOpacity(v: string): void { var n = Number(v); if (isFinite(n)) root.wallpaperOpacity = Math.max(0, Math.min(1, n)) }
-    function status(): string { return JSON.stringify({ version: dash.version, ready: dash.ready, error: dash.error, visible: root.dashboardVisible, skin: dash.skinId, aiHost: dash.aiHost, fontScale: dash.fontScale, background: root.background, host: (dash.snap || {}).host || "" }) }
+    function setTransparency(v: string): string { return dash.setTransparency(v) ? String(dash.transparency) : "invalid (0.0 to 1.0)" }
+    function getTransparency(): string { return String(dash.transparency) }
+    function setWallpaperOpacity(v: string): void { dash.setTransparency(v) }
+    function status(): string { return JSON.stringify({ version: dash.version, ready: dash.ready, error: dash.error, visible: root.dashboardVisible, skin: dash.skinId, aiHost: dash.aiHost, fontScale: dash.fontScale, transparency: dash.transparency, background: root.background, host: (dash.snap || {}).host || "" }) }
   }
 
   Variants {
@@ -176,26 +179,21 @@ Scope {
 
       RemapGuard { id: remapGuard; window: panel }
 
-      // Dimming belongs to the dashboard: hidden dashboard = wallpaper at full brightness.
-      Item {
+      // Wallpaper stays at full brightness; an optional backdrop scrim only kicks in below 50% transparency.
+      WaveWallpaper {
         anchors.fill: parent
-        opacity: root.dashboardVisible ? root.wallpaperOpacity : 1.0
-        Behavior on opacity { NumberAnimation { duration: 300 } }
-        WaveWallpaper {
-          anchors.fill: parent
-          visible: !root.passthrough
-          source: root.videoBackground ? "" : Util.fileUrl(root.background)
-          fillMode: Image.PreserveAspectCrop
-          asynchronous: true
-          cache: true
-          playing: !panel.fullscreenHere
-        }
+        visible: !root.passthrough
+        source: root.videoBackground ? "" : Util.fileUrl(root.background)
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        cache: true
+        playing: !panel.fullscreenHere
       }
       Rectangle {
         anchors.fill: parent
-        visible: root.passthrough && root.dashboardVisible
+        visible: root.scrimAlpha > 0.001
         color: dash.themeBackground
-        opacity: Math.max(0, Math.min(1, 1 - root.wallpaperOpacity))
+        opacity: root.scrimAlpha
       }
 
       // Empty-desk gestures, as the stock background: double-click or right-click = wallpaper switcher.

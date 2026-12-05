@@ -17,7 +17,7 @@ Item {
   readonly property real bodyH: height - bodyY - Math.round(24 * u)
   readonly property real blockW: Math.max(Math.round(118 * u), tmTag.advanceWidth + Math.round(20 * u))
 
-  Rectangle { anchors.fill: parent; color: f.v ? Hud.rgba(f.v.bg, 0.5) : "#000"; border.width: 1; border.color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.5) }
+  Rectangle { anchors.fill: parent; color: f.v ? Hud.rgba(f.v.bg, f.v.panelAlpha) : "#000"; border.width: 1; border.color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.5) }
   Canvas {   // drafting grid
     anchors.fill: parent
     onWidthChanged: requestPaint(); onHeightChanged: requestPaint()
@@ -58,7 +58,7 @@ Item {
       }
     }
   }
-  Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: f.height - Math.round(11 * f.u) - height / 2; width: dim.implicitWidth + Math.round(10 * f.u); height: Math.round(12 * f.u); color: f.v ? f.v.bg : "#000"
+  Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: f.height - Math.round(11 * f.u) - height / 2; width: dim.implicitWidth + Math.round(10 * f.u); height: Math.round(12 * f.u); color: f.v ? Hud.rgba(f.v.bg, f.v.panelAlpha) : "#000"
     Text { textFormat: Text.PlainText; id: dim; anchors.centerIn: parent; text: Math.round(f.width / f.u) + " U  /  " + Math.round(f.height / f.u); color: f.v ? f.v.dim : "#888"
            font.family: f.v ? f.v.mono : "monospace"; font.pixelSize: Math.max(7, Math.round(8.5 * f.u)); elide: Text.ElideNone } }
   // title with a drafting underline

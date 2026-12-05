@@ -24,7 +24,7 @@ Item {
     anchors.fill: parent
     preferredRendererType: Shape.CurveRenderer
     ShapePath {
-      fillColor: f.v ? Hud.rgba(f.v.bg, 0.62) : "#000"
+      fillColor: f.v ? Hud.rgba(f.v.bg, f.v.panelAlpha) : "#000"
       strokeColor: f.v ? Hud.rgba(f.v.glow, 0.20) : "#0ff"; strokeWidth: Math.max(4, Math.round(5 * f.u))
       startX: f.cut; startY: 0
       PathLine { x: f.width - f.cut2; y: 0 }

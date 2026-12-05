@@ -17,11 +17,12 @@ Item {
   readonly property real bodyW: width - 2 * bodyX
   readonly property real bodyH: height - bodyY - 4 * p
 
-  // hard shadow
-  Rectangle { x: f.p; y: f.p + 1; width: f.width - 1; height: f.height - 1; color: Qt.rgba(0, 0, 0, 0.35) }
-  // fill (two overlapping rects leave the corner notches)
-  Rectangle { x: f.p; y: 0; width: f.width - 2 * f.p; height: f.height; color: f.v ? Hud.rgba(f.v.bg, 0.88) : "#000" }
-  Rectangle { x: 0; y: f.p; width: f.width; height: f.height - 2 * f.p; color: f.v ? Hud.rgba(f.v.bg, 0.88) : "#000" }
+  // hard shadow (fades with panel opacity so clear mode stays clean)
+  Rectangle { x: f.p; y: f.p + 1; width: f.width - 1; height: f.height - 1; color: Qt.rgba(0, 0, 0, 0.35 * (f.v ? f.v.panelAlpha : 0.32)) }
+  // fill (three non-overlapping strips leave the corner notches without double-blending alpha)
+  Rectangle { x: f.p; y: 0; width: Math.max(0, f.width - 2 * f.p); height: f.p; color: f.v ? Hud.rgba(f.v.bg, f.v.panelAlpha) : "#000" }
+  Rectangle { x: 0; y: f.p; width: f.width; height: Math.max(0, f.height - 2 * f.p); color: f.v ? Hud.rgba(f.v.bg, f.v.panelAlpha) : "#000" }
+  Rectangle { x: f.p; y: f.height - f.p; width: Math.max(0, f.width - 2 * f.p); height: f.p; color: f.v ? Hud.rgba(f.v.bg, f.v.panelAlpha) : "#000" }
   // outer border layer
   Rectangle { x: f.p; y: 0; width: f.width - 2 * f.p; height: f.p; color: f.ink }
   Rectangle { x: f.p; y: f.height - f.p; width: f.width - 2 * f.p; height: f.p; color: f.ink }

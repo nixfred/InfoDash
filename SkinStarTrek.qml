@@ -29,31 +29,32 @@ Item {
   readonly property real bodyW: width - bodyX - Math.round(12 * u)
   readonly property real bodyH: height - bodyY - Math.round(14 * u)
 
-  // dark LCARS field behind the content
-  Rectangle { x: f.ls; y: f.tb; width: f.width - f.ls; height: f.height - f.tb; color: f.v ? Hud.rgba(f.v.bg, 0.55) : "#000" }
+  readonly property real seg1End: Math.max(tb + ri, height * 0.46)
+  readonly property real seg2End: Math.max(seg1End + gap, height * 0.74)
 
-  // the elbow: side strip + top bar in one filled outline
+  // translucent LCARS field behind the content
+  Rectangle { x: f.ls; y: f.tb; width: f.width - f.ls; height: f.height - f.tb; color: f.v ? Hud.rgba(f.v.bg, f.v.panelAlpha) : "#000" }
+
+  // the elbow: side strip (down to the first gap) + top bar in one filled outline
   Shape {
     anchors.fill: parent
     preferredRendererType: Shape.CurveRenderer
     ShapePath {
       fillColor: f.c1; strokeColor: "transparent"
-      startX: 0; startY: f.height
+      startX: 0; startY: f.seg1End
       PathLine { x: 0; y: f.er }
       PathArc { x: f.er; y: 0; radiusX: f.er; radiusY: f.er; direction: PathArc.Clockwise }
       PathLine { x: f.barEnd - f.tb / 2; y: 0 }
       PathArc { x: f.barEnd - f.tb / 2; y: f.tb; radiusX: f.tb / 2; radiusY: f.tb / 2; direction: PathArc.Clockwise }
       PathLine { x: f.ls + f.ri; y: f.tb }
       PathArc { x: f.ls; y: f.tb + f.ri; radiusX: f.ri; radiusY: f.ri; direction: PathArc.Counterclockwise }
-      PathLine { x: f.ls; y: f.height }
-      PathLine { x: 0; y: f.height }
+      PathLine { x: f.ls; y: f.seg1End }
+      PathLine { x: 0; y: f.seg1End }
     }
   }
-  // cut the strip into segments, colour the last one
-  Rectangle { x: 0; y: f.height * 0.46; width: f.ls; height: f.gap; color: f.v ? f.v.bg : "#000" }
-  Rectangle { x: 0; y: f.height * 0.74; width: f.ls; height: f.gap; color: f.v ? f.v.bg : "#000" }
-  Rectangle { x: 0; y: f.height * 0.74 + f.gap; width: f.ls; height: f.height - (f.height * 0.74 + f.gap); color: f.c2 }
-  Rectangle { x: 0; y: f.height * 0.46 + f.gap; width: f.ls; height: f.height * 0.28 - f.gap; color: f.c4 }
+  // lower segments of the side strip, with real transparent gaps between them
+  Rectangle { x: 0; y: f.seg2End + f.gap; width: f.ls; height: Math.max(0, f.height - (f.seg2End + f.gap)); color: f.c2 }
+  Rectangle { x: 0; y: f.seg1End + f.gap; width: f.ls; height: Math.max(0, f.seg2End - (f.seg1End + f.gap)); color: f.c4 }
 
   // tag pill, right end of the top bar
   Rectangle {

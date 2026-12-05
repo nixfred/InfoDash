@@ -7,6 +7,25 @@ function css(c, a) {
 function hex2(n) { var h = Math.max(0, Math.min(255, Math.round(n))).toString(16); return h.length < 2 ? "0" + h : h }
 function rgba(c, a) { return "#" + hex2((a === undefined ? c.a : a) * 255) + hex2(c.r * 255) + hex2(c.g * 255) + hex2(c.b * 255) }
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
+// Transparency (0 = solid high-contrast panels, 1 = crystal-clear over wallpaper):
+//   panelFillAlpha(t):    panel interior alpha, 0.92 at t=0 -> 0.32 at default t=0.65 -> 0.0 at t=1.
+//   backdropScrimAlpha(t): full-screen veil behind/between panels; 0 whenever t >= 0.5 so the
+//                          wallpaper between panels stays at full brightness, ramping smoothly up
+//                          to 0.42 only as the user dials toward opaque high-contrast mode.
+var DEFAULT_TRANSPARENCY = 0.65
+function clampTransparency(v) {
+  var n = Number(v)
+  if (!isFinite(n)) return DEFAULT_TRANSPARENCY
+  return Math.round(clamp(n, 0, 1) * 100) / 100
+}
+function panelFillAlpha(t) {
+  var c = clampTransparency(t)
+  return Math.round((1 - c) * 0.92 * 1000) / 1000
+}
+function backdropScrimAlpha(t) {
+  var c = clampTransparency(t)
+  return c >= 0.5 ? 0 : Math.round((0.5 - c) * 0.84 * 1000) / 1000
+}
 function fmtRate(b) {
   b = Number(b) || 0
   if (b >= 1048576) return (b / 1048576).toFixed(1) + " MB/s"

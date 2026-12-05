@@ -51,6 +51,8 @@ Item {
   // --- palette, all from the active Omarchy theme -----------------------------
   // HUD unit: screen-derived, times InfoDash's own text size setting (not the system font size)
   readonly property real fontScale: desk ? desk.fontScale : 1.0
+  readonly property real transparency: desk ? desk.transparency : Hud.DEFAULT_TRANSPARENCY
+  readonly property real panelAlpha: Hud.panelFillAlpha(transparency)
   readonly property real u: Math.max(0.8, Math.min(2.0, Math.min(width / 1900, height / 1100))) * fontScale
   // --- skin: shapes, type and gauge art only; colours below never change with the skin ----
   readonly property var skin: Skins.get(desk ? desk.skinId : Skins.DEFAULT)
@@ -573,42 +575,64 @@ Item {
 
       // THEME
       Column {
-        x: 0; width: ledger.bw * 0.2; spacing: Math.round(4 * view.u)
+        x: 0; width: ledger.bw * 0.130; spacing: Math.round(4 * view.u)
         T { text: "THEME"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u }
         T { width: parent.width; text: String(view.led.theme || "--").toUpperCase(); sz: 16; u: view.u; mono: view.mono; c: view.ink; font.letterSpacing: 2 * view.u }
         HudButton { v: view; label: "BG SWITCHER"; onClicked: view.backgroundSwitchRequested() }
       }
+      // TRANSPARENCY (real-time slider over wallpaper)
+      Column {
+        x: ledger.bw * 0.145; width: ledger.bw * 0.155; spacing: Math.round(4 * view.u)
+        Item {
+          width: parent.width; height: Math.round(14 * view.u)
+          T { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; text: "TRANSPARENCY"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u; elide: Text.ElideNone }
+          T { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: Math.round(view.transparency * 100) + "%"; sz: 10; u: view.u; mono: view.mono; c: view.accent; font.bold: true; elide: Text.ElideNone }
+        }
+        HudSlider {
+          width: parent.width
+          v: view
+          value: view.transparency
+          interactive: view.interactive
+          onMoved: function(val) { if (view.desk) view.desk.setTransparency(val, false) }
+          onCommitted: function(val) { if (view.desk) view.desk.setTransparency(val, true) }
+        }
+        Item {
+          width: parent.width; height: Math.round(12 * view.u)
+          T { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; text: "OPAQUE"; sz: 8.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1 * view.u; elide: Text.ElideNone }
+          T { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "CLEAR"; sz: 8.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1 * view.u; elide: Text.ElideNone }
+        }
+      }
       // POWER PROFILE
       Column {
-        x: ledger.bw * 0.2; width: ledger.bw * 0.27; spacing: Math.round(4 * view.u)
+        x: ledger.bw * 0.315; width: ledger.bw * 0.245; spacing: Math.round(4 * view.u)
         T { text: "POWER PROFILE"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u }
         Row {
-          spacing: Math.round(6 * view.u)
+          spacing: Math.round(4 * view.u)
           Repeater { model: ledger.profiles; HudButton { v: view; label: String(modelData).toUpperCase(); active: view.led.powerProfile === modelData; sz: 9.5; onClicked: view.sh(["busctl", "set-property", "net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", "ActiveProfile", "s", modelData]) } }
         }
         T { text: "now " + (view.led.powerProfile || "--"); sz: 9; u: view.u; mono: view.mono; c: view.dim }
       }
       // UPDATES
       Column {
-        x: ledger.bw * 0.49; width: ledger.bw * 0.16; spacing: Math.round(4 * view.u)
+        x: ledger.bw * 0.575; width: ledger.bw * 0.110; spacing: Math.round(4 * view.u)
         T { text: "UPDATES"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u }
-        T { text: view.led.updates === null || view.led.updates === undefined ? (view.led.updatesDone ? "--" : "checking...") : (view.led.updates + " pending"); sz: 13; u: view.u; mono: view.mono; c: view.led.updates > 0 ? view.accent : view.ink }
+        T { width: parent.width; text: view.led.updates === null || view.led.updates === undefined ? (view.led.updatesDone ? "--" : "checking...") : (view.led.updates + " pending"); sz: 13; u: view.u; mono: view.mono; c: view.led.updates > 0 ? view.accent : view.ink }
         HudButton { v: view; label: "UPDATE"; onClicked: view.sh(["sh", "-c", "command -v omarchy-launch-floating-terminal-with-presentation >/dev/null && exec omarchy-launch-floating-terminal-with-presentation omarchy-update; exec xdg-terminal-exec omarchy-update"]) }
       }
       // TOGGLES
       Column {
-        x: ledger.bw * 0.66; width: ledger.bw * 0.16; spacing: Math.round(4 * view.u)
+        x: ledger.bw * 0.700; width: ledger.bw * 0.130; spacing: Math.round(4 * view.u)
         T { text: "TOGGLES"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u }
         HudButton { v: view; label: "NIGHT LIGHT " + (view.led.nightlight === true ? "ON" : (view.led.nightlight === false ? "OFF" : "--")); active: view.led.nightlight === true; sz: 9.5; onClicked: view.sh(["omarchy-toggle-nightlight"]) }
         HudButton { v: view; label: "DO NOT DISTURB"; sz: 9.5; onClicked: view.sh(["omarchy-toggle-notification-silencing"]) }
       }
       // WORKSPACES
       Column {
-        x: ledger.bw * 0.83; width: ledger.bw * 0.17; spacing: Math.round(4 * view.u)
+        x: ledger.bw * 0.845; width: ledger.bw * 0.155; spacing: Math.round(4 * view.u)
         T { text: "WORKSPACE JUMP"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u }
         Row {
-          spacing: Math.round(5 * view.u)
-          Repeater { model: 6; HudButton { v: view; label: String(index + 1); active: view.focusedWs === index + 1; sz: 10; onClicked: if (view.interactive) Hyprland.dispatch("hl.dsp.focus({ workspace = \"" + (index + 1) + "\" })") } }
+          spacing: Math.round(4 * view.u)
+          Repeater { model: 6; HudButton { v: view; width: Math.round(28 * view.u); label: String(index + 1); active: view.focusedWs === index + 1; sz: 10; onClicked: if (view.interactive) Hyprland.dispatch("hl.dsp.focus({ workspace = \"" + (index + 1) + "\" })") } }
         }
         T { text: "SUPER+1..6"; sz: 9; u: view.u; mono: view.mono; c: view.dim }
       }

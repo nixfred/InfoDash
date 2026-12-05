@@ -18,7 +18,7 @@ Item {
   readonly property real rs: Math.round(24 * u)              // rivet spacing
   readonly property real plateW: Math.min(width * 0.62, tmTitle.advanceWidth + Math.round(46 * u))
 
-  Rectangle { anchors.fill: parent; radius: Math.round(2 * f.u); color: f.v ? Hud.rgba(f.v.bg, 0.72) : "#000"
+  Rectangle { anchors.fill: parent; radius: Math.round(2 * f.u); color: f.v ? Hud.rgba(f.v.bg, f.v.panelAlpha) : "#000"
               border.width: Math.max(2, Math.round(3 * f.u)); border.color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.42) }
   // bevel: light top/left, dark bottom/right
   Rectangle { x: Math.round(3 * f.u); y: Math.round(3 * f.u); width: f.width - Math.round(6 * f.u); height: 1; color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.55) }

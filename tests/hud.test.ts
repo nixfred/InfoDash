@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 
 const src = readFileSync(new URL("../Hud.js", import.meta.url), "utf8").replace(/^\.pragma library.*$/m, "");
-const H: any = new Function(src + "; return { gridFit };")();
+const H: any = new Function(src + "; return { gridFit, DEFAULT_TRANSPARENCY, clampTransparency, panelFillAlpha, backdropScrimAlpha };")();
 
 test("the CPU grid never leaves an orphan row", () => {
   for (let n = 1; n <= 128; n++) {
@@ -17,4 +17,37 @@ test("it picks the shape that gives the biggest tiles", () => {
 });
 test("no CPUs yet means an empty grid", () => {
   expect(H.gridFit(0, 160, 220)).toEqual({ cols: 0, rows: 0 });
+});
+
+test("transparency clamps, defaults cleanly, and drives panel fill + backdrop scrim", () => {
+  expect(H.DEFAULT_TRANSPARENCY).toBe(0.65);
+  expect(H.clampTransparency(-0.5)).toBe(0);
+  expect(H.clampTransparency(2.5)).toBe(1);
+  expect(H.clampTransparency(NaN)).toBe(H.DEFAULT_TRANSPARENCY);
+  expect(H.clampTransparency("0.426")).toBe(0.43);
+
+  // Full transparency = clear glass panels and zero backdrop scrim
+  expect(H.panelFillAlpha(1)).toBe(0);
+  expect(H.backdropScrimAlpha(1)).toBe(0);
+
+  // Default 65% transparency = visibly translucent panels and full-brightness wallpaper between them
+  expect(H.panelFillAlpha(0.65)).toBeCloseTo(0.322, 3);
+  expect(H.backdropScrimAlpha(0.65)).toBe(0);
+  expect(H.backdropScrimAlpha(0.5)).toBe(0);
+
+  // Opaque high-contrast end = solid dark panels + gentle backdrop dim
+  expect(H.panelFillAlpha(0)).toBeCloseTo(0.92, 3);
+  expect(H.backdropScrimAlpha(0)).toBeCloseTo(0.42, 3);
+
+  // Monotonically decreasing as transparency increases
+  let prevPanel = 2, prevScrim = 2;
+  for (let i = 0; i <= 100; i++) {
+    const t = i / 100;
+    const p = H.panelFillAlpha(t);
+    const s = H.backdropScrimAlpha(t);
+    expect(p).toBeLessThanOrEqual(prevPanel);
+    expect(s).toBeLessThanOrEqual(prevScrim);
+    prevPanel = p;
+    prevScrim = s;
+  }
 });

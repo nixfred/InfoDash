@@ -46,3 +46,24 @@ test("click-to-jump runs through the wrappers and splitter that are tested in Ai
   expect(model).toContain("Ai.splitWindows(");
   expect(model).not.toContain('split("##PS")');
 });
+
+test("every skin panel frame uses live panelAlpha instead of a fixed opaque fill", () => {
+  const skins = qmlFiles.filter((f) => /^Skin(?!Picker|Rivet)/.test(f));
+  expect(skins.length).toBe(9);
+  for (const s of skins) {
+    expect(read(s)).toContain("panelAlpha");
+  }
+});
+
+test("real-time transparency slider lives in the bottom System Ledger and wires to DashModel", () => {
+  const view = read("DashView.qml");
+  const model = read("DashModel.qml");
+  const host = read("Infodash.qml");
+  expect(view).toContain("HudSlider {");
+  expect(view).toContain("TRANSPARENCY");
+  expect(view).toContain("view.desk.setTransparency(val, false)");
+  expect(view).toContain("view.desk.setTransparency(val, true)");
+  expect(model).toContain("function setTransparency(");
+  expect(host).toContain("function setTransparency(");
+  expect(host).toContain("function getTransparency(");
+});

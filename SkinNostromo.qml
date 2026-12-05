@@ -18,7 +18,7 @@ Item {
   readonly property real bodyW: width - 2 * bodyX
   readonly property real bodyH: height - bodyY - Math.round(14 * u)
 
-  Rectangle { anchors.fill: parent; color: f.v ? Hud.rgba(f.v.bg, 0.8) : "#000" }
+  Rectangle { anchors.fill: parent; color: f.v ? Hud.rgba(f.v.bg, f.v.panelAlpha) : "#000" }
   Rectangle { x: Math.round(2 * f.u); y: Math.round(7 * f.u); width: f.width - 2 * x; height: f.height - y - Math.round(2 * f.u); color: "transparent"
               border.width: 2; border.color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.78) }
   Rectangle { x: Math.round(6 * f.u); y: Math.round(11 * f.u); width: f.width - 2 * x; height: f.height - y - Math.round(6 * f.u); color: "transparent"
@@ -35,7 +35,7 @@ Item {
     }
   }
   // bracketed title, masking the rule behind it
-  Rectangle { x: Math.round(14 * f.u); y: 0; width: f.maskW; height: Math.round(15 * f.u); color: f.v ? Hud.rgba(f.v.bg, 0.97) : "#000"
+  Rectangle { x: Math.round(14 * f.u); y: 0; width: f.maskW; height: Math.round(15 * f.u); color: f.v ? (f.v.panelAlpha > 0.02 ? Hud.rgba(f.v.bg, Math.min(1, f.v.panelAlpha + 0.18)) : "transparent") : "#000"
     Text { textFormat: Text.PlainText; id: title; x: Math.round(4 * f.u); width: Math.max(0, parent.width - Math.round(8 * f.u)); height: parent.height; verticalAlignment: Text.AlignVCenter
            text: "[ " + String(panel ? panel.title : "") + " ]"; color: f.v ? f.v.ink : "#ccc"; elide: Text.ElideRight
            font.family: f.v ? f.v.mono : "monospace"; font.pixelSize: Math.max(9, Math.round(10.5 * f.u)); font.bold: true; font.letterSpacing: 1.2 * f.u }
@@ -43,7 +43,7 @@ Item {
                 SequentialAnimation on opacity { loops: Animation.Infinite; NumberAnimation { to: 0.0; duration: 600 } NumberAnimation { to: 1.0; duration: 600 } } }
   }
   Rectangle { visible: tag.text !== ""; anchors.right: parent.right; anchors.rightMargin: Math.round(14 * f.u); y: 0
-              width: f.tagBoxW; height: Math.round(15 * f.u); color: f.v ? Hud.rgba(f.v.bg, 0.97) : "#000"
+              width: f.tagBoxW; height: Math.round(15 * f.u); color: f.v ? (f.v.panelAlpha > 0.02 ? Hud.rgba(f.v.bg, Math.min(1, f.v.panelAlpha + 0.18)) : "transparent") : "#000"
     Text { textFormat: Text.PlainText; id: tag; anchors.fill: parent; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter
            text: panel && panel.tag !== "" ? "[ " + panel.tag + " ]" : ""; color: f.v ? f.v.dim : "#888"; elide: Text.ElideRight
            font.family: f.v ? f.v.mono : "monospace"; font.pixelSize: Math.max(8, Math.round(9 * f.u)) } }

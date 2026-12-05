@@ -27,7 +27,8 @@
 | **Drag and snap layout** | Hold `CTRL`, drag a panel to move it, drag an edge or corner to resize it. It snaps to a 48 x 24 grid and the other panels slide out of the way. Saved per monitor. |
 | **AI sessions on any host** | Every Claude Code, Codex and other agent session with its status, title, model and last message. Point the panel at any tailnet machine from the host picker. |
 | **Click to jump** | With [herdr](https://github.com/ogulcancelik/herdr), clicking a session selects it in herdr and moves *your* focus to the herdr window. A session that is not open in herdr is shown but does nothing. |
-| **Summon overlay** | A fullscreen twin of the dashboard that appears over whatever you are doing, and a clear-desk mode that hides the current app behind it. |
+| **Real-time transparency** | A live `TRANSPARENCY` slider in the bottom System Ledger (0% to 100%, default 65%) lets your static or video wallpaper shine straight through the HUD. |
+| **System-wide Show Desktop** | `SUPER + D` hides your apps to reveal the real desktop (including live video wallpapers), completely independent of `SUPER + I` (show/hide InfoDash). |
 | **Its own text size** | A text size control for InfoDash alone (80% to 150%), separate from the system font. |
 | **One brightness** | All text is the same brightness. Hierarchy comes from size, weight and caps, never from dimming. |
 | **Read-only** | The collector only reads `/proc`, `/sys` and a few status commands. It writes nothing outside its own settings folder. A GPU that is asleep (PCI runtime suspend) is shown as asleep and left alone, so the dashboard never keeps a laptop's discrete GPU awake. |
@@ -65,17 +66,21 @@ While it is enabled, InfoDash replaces the stock background plugin. Disabling it
 
 ### Bind two keys
 
-Add these to `~/.config/hypr/bindings.lua`, with any keys you like:
+Copy `hypr/show-desktop.lua` to `~/.config/hypr/show-desktop.lua` and require it from `~/.config/hypr/hyprland.lua` (after `hypr.bindings`) for system-wide `SUPER + D`, then bind `SUPER + I` in `~/.config/hypr/bindings.lua`:
 
 ```lua
-o.bind("SUPER + D", "InfoDash: hide the app / bring it back", "omarchy-shell shell toggle nixfred.infodash '{}'")
-o.bind("SUPER + I", "InfoDash: show/hide the panels",         "omarchy-shell infodash toggleDashboard")
+-- ~/.config/hypr/hyprland.lua (after require("hypr.bindings"))
+require("hypr.show-desktop")
+
+-- ~/.config/hypr/bindings.lua
+hl.unbind("SUPER + I")
+o.bind("SUPER + I", "InfoDash: show/hide panels", "omarchy-shell infodash toggleDashboard")
 ```
 
 | Key | What it does |
 |---|---|
-| `SUPER + D` | Hides the app you are in behind a clear background with InfoDash on it. Press again to bring the app back. |
-| `SUPER + I` | Shows or hides only the InfoDash panels, on whichever layer is up. It never brings the app back. |
+| `SUPER + D` | System-wide Show Desktop: hides your apps to reveal the real desktop (static or live video wallpaper, with InfoDash on it if shown). Press again to bring your apps back intact. |
+| `SUPER + I` | Shows or hides InfoDash itself, completely separate from `SUPER + D`. Hide InfoDash with `SUPER + I`, then press `SUPER + D` to see pure wallpaper; press `SUPER + D` again to bring apps back. |
 
 ### Update
 
@@ -107,6 +112,7 @@ InfoDash shows what it can find and skips the rest.
 | Resize a panel | hold `CTRL`, drag an edge or corner |
 | Cancel a drag | `Esc` |
 | Reset the layout | `CTRL` + double-click the title |
+| Adjust transparency | drag or scroll the `TRANSPARENCY` slider in the bottom System Ledger (0% to 100%) |
 | Change skin or text size | click the `SKIN` chip in the header |
 | Show the AI sessions of another machine | the `HOST` chip in the AI SESSIONS panel |
 | Open the project page | click the repo address under the title |
@@ -166,6 +172,7 @@ The window is found by what is running inside it (a herdr client, or an `ssh` to
 |---|---|
 | `skin` | one of `startrek cyberpunk steampunk deco 8bit blueprint nostromo cassette diesel` |
 | `fontScale` | InfoDash text and UI size, 0.8 to 1.5 |
+| `transparency` | real-time HUD transparency over the wallpaper, 0.0 (opaque) to 1.0 (clear), default 0.65 |
 | `aiHost` | tailnet host whose AI sessions are shown; empty means this machine |
 | `fleet` | optional list of tailnet host names to pin in the fleet panel (default: this machine, then the machines that are up, 8 in all) |
 | `fleetIgnore` | optional list of tailnet host names never to show, for example a machine that belongs to another network |
@@ -185,6 +192,7 @@ Everything is scriptable through `omarchy-shell infodash <command>`:
 | `cycleSkin` / `prevSkin` | next or previous skin |
 | `listSkins` | all skins, as JSON |
 | `setFontScale <0.8-1.5>` / `getFontScale` | text size |
+| `setTransparency <0.0-1.0>` / `getTransparency` | live transparency over the wallpaper |
 | `setAiHost <name>` / `getAiHost` | which machine the AI panel watches |
 | `aiSessions` | the current session list, as JSON |
 | `focusAi <pane>` | jump to a herdr pane, same as clicking its row |
