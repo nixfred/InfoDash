@@ -174,9 +174,20 @@ Item {
   function startScan() { if (!aiFetch.running && root.settingsReady && root._script !== "") { root._runHost = root.aiHost; aiFetch.running = true } }
   // a host change: stop the scan in flight (it is for the old host), then scan the new one
   function kickScan() { aiFetch.running = false; aiKick.restart() }
+  function _b64(str) {
+    var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    var s = unescape(encodeURIComponent(String(str || ""))), out = "", i = 0
+    while (i < s.length) {
+      var a = s.charCodeAt(i++), b = i < s.length ? s.charCodeAt(i++) : NaN, c = i < s.length ? s.charCodeAt(i++) : NaN
+      out += chars[a >> 2] + chars[((a & 3) << 4) | (isNaN(b) ? 0 : (b >> 4))]
+        + (isNaN(b) ? "=" : chars[((b & 15) << 2) | (isNaN(c) ? 0 : (c >> 6))])
+        + (isNaN(c) ? "=" : chars[c & 63])
+    }
+    return out
+  }
   Process {
     id: aiFetch
-    readonly property string b64: Qt.btoa(root._script)
+    readonly property string b64: root._b64(root._script)
     command: ["sh", "-c", root._wrap, "sh"].concat(root._runHost === ""
       ? ["sh", "-c", root._script]
       : root._sshBase.concat(["--", root._runHost, "echo " + b64 + " | base64 -d | sh"]))

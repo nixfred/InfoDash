@@ -323,12 +323,22 @@ Item {
             width: parent.width; height: aiPanel.rowH
             Rectangle { anchors.fill: parent; anchors.bottomMargin: 2; color: rowMa.pressed ? Hud.rgba(view.accent, 0.24) : (rowMa.containsMouse ? Hud.rgba(view.accent, 0.11) : "transparent") }
             Rectangle { y: parent.height - 1; width: parent.width; height: 1; color: Hud.rgba(view.line, 0.18) }
-            Rectangle {   // status dot, pulsing while the agent works
+            Rectangle {   // status dot, pulsing while the agent works (low-freq timer avoids 120Hz 5K2K vsync repaints)
+              id: statusDot
               x: Math.round(3 * view.u); y: Math.round(7 * view.u); width: Math.round(8 * view.u); height: width; radius: width / 2
               color: rowItem.herdr ? view.statusColor(row.status) : "transparent"
               border.width: 1; border.color: rowItem.herdr ? view.statusColor(row.status) : view.dim
-              SequentialAnimation on opacity { running: rowItem.herdr && row.status === "working" && !view.aiStale; loops: Animation.Infinite
-                NumberAnimation { to: 0.3; duration: 700 } NumberAnimation { to: 1.0; duration: 700 } }
+              readonly property bool pulsing: rowItem.herdr && row.status === "working" && !view.aiStale && view.visible
+              opacity: pulsing ? (dotBlink.dimmed ? 0.35 : 1.0) : 1.0
+              Timer {
+                id: dotBlink
+                property bool dimmed: false
+                interval: 700
+                repeat: true
+                running: statusDot.pulsing
+                onTriggered: dimmed = !dimmed
+                onRunningChanged: if (!running) dimmed = false
+              }
             }
             // line 1: workspace (or folder) and, right, status and how long ago it was active
             T { x: Math.round(18 * view.u); y: Math.round(2 * view.u); width: parent.width * 0.55

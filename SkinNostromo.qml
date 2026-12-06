@@ -40,7 +40,8 @@ Item {
            text: "[ " + String(panel ? panel.title : "") + " ]"; color: f.v ? f.v.ink : "#ccc"; elide: Text.ElideRight
            font.family: f.v ? f.v.mono : "monospace"; font.pixelSize: Math.max(9, Math.round(10.5 * f.u)); font.bold: true; font.letterSpacing: 1.2 * f.u }
     Rectangle { id: cursor; visible: f.maskW >= tmTitle.advanceWidth + Math.round(24 * f.u); x: title.x + tmTitle.advanceWidth + Math.round(3 * f.u); y: Math.round(3 * f.u); width: Math.round(6 * f.u); height: Math.round(9 * f.u); color: f.v ? f.v.accent : "#0ff"
-                SequentialAnimation on opacity { loops: Animation.Infinite; NumberAnimation { to: 0.0; duration: 600 } NumberAnimation { to: 1.0; duration: 600 } } }
+                opacity: cursorBlink.on ? 1.0 : 0.0
+                Timer { id: cursorBlink; property bool on: true; interval: 600; repeat: true; running: cursor.visible && f.visible; onTriggered: on = !on } }
   }
   Rectangle { visible: tag.text !== ""; anchors.right: parent.right; anchors.rightMargin: Math.round(14 * f.u); y: 0
               width: f.tagBoxW; height: Math.round(15 * f.u); color: f.v ? (f.v.panelAlpha > 0.02 ? Hud.rgba(f.v.bg, Math.min(1, f.v.panelAlpha + 0.18)) : "transparent") : "#000"

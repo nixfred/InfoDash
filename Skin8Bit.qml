@@ -41,8 +41,9 @@ Item {
            font.family: f.v ? f.v.mono : "monospace"; font.pixelSize: Math.max(9, Math.round(10.5 * f.u)); font.bold: true; font.letterSpacing: 1 * f.u }
   }
   // block cursor after the title
-  Rectangle { x: 3 * f.p + Math.min(f.width * 0.66, tmTitle.advanceWidth + 4 * f.p) + f.p; y: 2 * f.p; width: f.p * 2; height: f.titleH - f.p; color: f.v ? f.v.accent : "#0ff"
-              SequentialAnimation on opacity { loops: Animation.Infinite; NumberAnimation { to: 0.0; duration: 500 } NumberAnimation { to: 1.0; duration: 500 } } }
+  Rectangle { id: cursor8; x: 3 * f.p + Math.min(f.width * 0.66, tmTitle.advanceWidth + 4 * f.p) + f.p; y: 2 * f.p; width: f.p * 2; height: f.titleH - f.p; color: f.v ? f.v.accent : "#0ff"
+              opacity: cursor8Blink.on ? 1.0 : 0.0
+              Timer { id: cursor8Blink; property bool on: true; interval: 500; repeat: true; running: cursor8.visible && f.visible; onTriggered: on = !on } }
   Text { textFormat: Text.PlainText;
     anchors.right: parent.right; anchors.rightMargin: 4 * f.p; y: 2 * f.p; height: f.titleH - f.p; verticalAlignment: Text.AlignVCenter
     width: f.width * 0.3; horizontalAlignment: Text.AlignRight
