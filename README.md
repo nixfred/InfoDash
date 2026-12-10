@@ -252,7 +252,7 @@ flowchart LR
 bun test      # layout engine, AI-session parsing, window matching, the scan script, the collector against fake tools and a fake /sys
 ```
 
-QML plus a small bun collector. The shell and parsing glue the QML runs (`Ai.js`) is pure and tested, and every test runs in CI on each push, but the QML itself cannot be verified by unit tests: try changes in a throwaway Omarchy VM before your desktop. Pull requests and issues are welcome at [github.com/nixfred/InfoDash](https://github.com/nixfred/InfoDash).
+QML plus a small bun collector. The shell and parsing glue the QML runs (`Ai.js`) is pure and tested, and CI runs `bun test`, `qmllint`, `shellcheck`, and `luac` on every push. QML visual behaviour itself cannot be verified by unit tests: try UI changes in a throwaway Omarchy VM before your desktop. See [CHANGELOG.md](CHANGELOG.md) for release history. Pull requests and issues are welcome at [github.com/nixfred/InfoDash](https://github.com/nixfred/InfoDash).
 
 ## Credits
 

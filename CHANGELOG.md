@@ -1,0 +1,96 @@
+# Changelog
+
+All notable changes to InfoDash are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
+
+## [0.2.9] - 2026-12-10
+
+### Performance
+- Replaced unconditional 120 Hz `Animation.Infinite` opacity blink loops in `DashView.qml`, `SkinNostromo.qml`, and `Skin8Bit.qml` with low-frequency timers gated on `liveVisible` (paused when panels are hidden, fullscreen-occluded, or the overlay is closed).
+- Replaced deprecated `Qt.btoa()` in `DashModel.qml` with a pure-JS base64 encoder to eliminate Qt 6.12 deprecation log spam.
+
+### Fixed
+- **Collector, fleet, and `scan.sh` (`collector.ts`, `fleet.ts`, `scan.sh`):**
+  - Fixed Bun `realpathSync(symlink + "/..")` lexical path collapse in `usb()` so real USB controller PCI slots resolve and `lspci` names apply (preserving AMD vendor names).
+  - Stopped `pcie()` from waking runtime-suspended discrete GPUs every 60 s by checking device class and `power/runtime_status` (`suspended` / `suspending`) before reading link attributes; passed `-i` for awake slots on mixed multi-NVIDIA hosts and fixed >16-bit PCI domain parsing.
+  - Hardened subprocess execution: forced `LC_NUMERIC=C` (preserving `LC_CTYPE`) for `pactl -f json` on comma-decimal locales, isolated `CHECKUPDATES_DB` per collector to avoid `db.lck` collisions, added `SIGTERM`-then-`SIGKILL` timeout escalation, cleaned up active children on exit, and stamped `cached()` timestamps in `.finally()`.
+  - Preserved valid mounts when GNU `df` exits `1` on an unreadable FUSE/Flatpak mountpoint, added IPv6 fallback and monotonic `performance.now()` rate deltas in `net()`, preferred `Tdie`/`Package` deterministically in `cpu()` hwmon, keyed `prevCpu` by CPU label, stopped hiding Intel iGPU `clockMHz`, guarded `NaNk` audio rates and `--interval Infinity`, and serialized atomic `0600` snapshot seed writes.
+  - Hardened `scan.sh` with a `##END` sentinel, atomic snippet cache writes, `hidepid=2` `/proc/$$` guard, macOS `ps` column order + `lsof` cwd support, and POSIX quoting (`shellcheck` clean).
+  - Ignored empty strings in `fleet.ts` pin and ignore filters.
+- **AI sessions, click-to-jump, and `DashModel.qml` (`Ai.js`, `DashModel.qml`):**
+  - Required complete `##NOW..##END` framing and valid `##AGENTS` JSON in `Ai.scanResult()` so mid-scan drops or timeouts keep rows visible as `LINK LOST` stale state instead of wiping live sessions.
+  - Sequenced stdout/stderr in `aiFetch` with monotonic `_scanSeq`, wrapped `RUN_WRAP` in `exec timeout` so cancellation kills the process group, gated scans on `root.active`, and rejected blank numeric IPC arguments.
+  - Added TTL + match-consumed echo suppression for `settings.json` writes and queued early `saveSettings()` patches until `settingsReady`.
+  - Fixed `Ai.build()` double-unescaping of `terminal_title`, stripped control/bidi characters on all remote fields, deduplicated empty-cwd processes, fixed `findHerdrWindow()` (`focusHistoryID -1`, `--machine=host`, hosts named `server`, hidden siblings, clustered `ssh` flags), and guarded `focusAiPane()`/`winFind` races with a 5 s watchdog.
+- **Shell lifecycle, layer shell, bar insets, and Show Desktop (`Infodash.qml`, `Overlay.qml`, `bar-insets.js`, `hypr/show-desktop.lua`):**
+  - Fixed a Lua scoping bug in `hypr/show-desktop.lua` where `clear_state()` set a global instead of clearing `local active`, added an `is_obj()` helper accepting Hyprland 0.57 Sol2 `userdata` objects alongside tables, logged `pcall` errors to stderr, scoped state files atomically per `HYPRLAND_INSTANCE_SIGNATURE`, and tracked per-monitor pinned windows.
+  - Added Omarchy 4.x `currentBackground` / `displayedBackground` properties, `_bgSeq` readlink race guards, 2-frame `FrameAnimation` restacking, and transparent `PanelWindow` support in `Infodash.qml`.
+  - Fixed `Overlay.qml` focus, `Esc`, texture, and panel-visibility sync races, plus per-screen `barSizes` and `barSize: 0` fallback in `bar-insets.js`.
+- **UI, responsive layout, and skins (`DashView.qml`, `Layout.js`, `Hud.js`, `UsbBay.qml`, `Gauge.qml`, `Speedometer.qml`, `Spark.qml`, `CoreCluster.qml`, `Skin*.qml`):**
+  - Made `SYSTEM LEDGER`, `MEMORY`, `STORAGE`, and `UsbBay` adapt cleanly without clipping up to `fontScale: 1.5` on both 1080p and 5K screens.
+  - Fixed Canvas null-context guards, negative radii, and missing repaints across gauges and skins; tightened `Layout.placeNear()` to strictly optimal Manhattan distance; fixed `Skin8Bit`, `SkinNostromo`, `SkinBlueprint`, `SkinDeco`, `SkinDiesel`, and `SkinPicker` rendering issues.
+- **Tests, privacy, and CI (`.github/workflows/test.yml`, `tests/`):**
+  - Expanded test coverage to 98 tests including a `CHANGELOG.md` version-sync guard and a public-repo privacy guard.
+  - Hardened GitHub Actions CI with `bun-test` plus a `lint` job running hard-fail `qmllint`, `shellcheck -x scan.sh`, and `luac -p hypr/show-desktop.lua`.
+
+## [0.2.8] - 2026-12-05
+
+### Added
+- Real-time `TRANSPARENCY` slider (`HudSlider.qml`) in the bottom System Ledger (`0%` to `100%`, default `65%`) with live panel alpha across all nine skins and `setTransparency` / `getTransparency` IPC commands.
+- System-wide `SUPER + D` Show Desktop (`hypr/show-desktop.lua`) that hides and restores apps cleanly over static or video wallpapers, decoupled from `SUPER + I` (`toggleDashboard`).
+
+## [0.2.7] - 2026-12-01
+
+### Added
+- GitHub Actions CI workflow (`.github/workflows/test.yml`), fake-`/sys` collector test suite (`tests/collector.test.ts`), and QML/JS release integrity tests (`tests/release.test.ts`).
+- Sleeping discrete GPU protection: PCI runtime-suspended GPUs are reported as asleep without running `nvidia-smi` or reading wake-inducing hwmon sensors.
+- 24-host, 3-column tailnet host picker sorted with self and online hosts first, plus stopped-Tailscale detection.
+
+### Fixed
+- Fixed click-to-jump raising `herdr` even when `herdr agent focus` failed (`Ai.FOCUS_WRAP` preserves exit status) and prevented window titles containing `##PS` from breaking window matching (`Ai.splitWindows()`).
+- Rewrote `clean()` to single-pass JSON escape decoding so literal backslashes and `\uXXXX` sequences survive intact, and anchored `snippetStrip` strictly at string start.
+- Fixed snapshot seed permissions (`0600`), settled missing/failing `checkupdates` cleanly to `--`, switched power-profile buttons to `busctl set-property`, and prevented `settings.json` echo suppression from swallowing real reverts.
+
+## [0.2.6] - 2026-11-29
+
+### Fixed
+- Kept the HUD restacked above the Omarchy theme-intro cover during theme switches ([#1](https://github.com/nixfred/InfoDash/pull/1) by [TechLuddite](https://github.com/TechLuddite) / [@gh_TechLuddite](https://x.com/gh_TechLuddite)).
+- Wrote invisible bidirectional/control characters in `clean()` as explicit `\u` escapes ([#2](https://github.com/nixfred/InfoDash/pull/2) by [TechLuddite](https://github.com/TechLuddite) / [@gh_TechLuddite](https://x.com/gh_TechLuddite)).
+
+## [0.2.5] - 2026-11-26
+
+### Changed
+- Read the active power profile directly over D-Bus via `busctl` (`power.ts`) instead of calling `powerprofilesctl`.
+
+## [0.2.4] - 2026-11-25
+
+### Fixed
+- Implemented `setSuspended` and `prepare` on the `background` IPC handler so InfoDash survives Omarchy theme switches and OWE upgrades without being swapped back to `omarchy.background`.
+
+## [0.2.3] - 2026-11-25
+
+### Added
+- Large CPU load speedometer (`Speedometer.qml`) and per-logical-CPU mini-dial grid (`CoreCluster.qml`) that fills every row without orphans.
+- `fleetIgnore` setting to exclude unwanted tailnet hosts.
+
+### Fixed
+- Applied configured `fleet` pin lists cleanly on startup (restarting the collector once `settings.json` loads) and displayed pinned hosts under their pinned DNS name.
+
+## [0.2.2] - 2026-11-25
+
+### Fixed
+- Retained the last seen AI sessions with `LINK LOST` stale styling when an SSH scan drops instead of clearing the panel, restoring live state automatically on the next successful scan.
+
+## [0.2.1] - 2026-11-25
+
+### Added
+- `by @nixfred` brand line with hex mark and clickable GitHub repo link in the HUD header (allowlisted URLs only).
+- Rewritten `README.md` with SVG banner, 48 x 24 layout grid diagram, architecture and click-to-jump diagrams, and full nine-skin showcase.
+
+## [0.2.0] - 2026-11-24
+
+### Added
+- Initial public release of InfoDash for Omarchy (`nixfred.infodash`).
+- Live wallpaper HUD and summonable overlay with ten panels: CPU, memory, GPU, storage, USB topology, network/PCIe links, PipeWire audio, fleet hosts, AI coding sessions, and system ledger.
+- Nine Omarchy-theme-driven skins: Star Trek (default), Cyberpunk, Steampunk, Art Deco, 8-bit, Blueprint, Nostromo, Cassette, and Diesel.
+- 48 x 24 `CTRL`-drag, push/swap, and edge/corner-resize layout engine persisted per monitor.
+- Remote tailnet AI session monitor (`scan.sh` over non-interactive `ssh`) with `herdr` click-to-jump and dedicated `0.8` to `1.5` text scaling.

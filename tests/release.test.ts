@@ -7,11 +7,13 @@ const root = new URL("../", import.meta.url);
 const read = (f: string) => readFileSync(new URL(f, root), "utf8");
 const qmlFiles = readdirSync(root).filter((f) => f.endsWith(".qml"));
 
-test("the version is the same in manifest.json and DashModel.qml", () => {
+test("the version is the same in manifest.json, DashModel.qml, and CHANGELOG.md", () => {
   const manifest = JSON.parse(read("manifest.json")).version;
   const model = read("DashModel.qml").match(/readonly property string version: "([^"]+)"/)?.[1];
+  const changelog = read("CHANGELOG.md");
   expect(manifest).toMatch(/^\d+\.\d+\.\d+$/);
   expect(model).toBe(manifest);
+  expect(changelog).toMatch(new RegExp(`^## \\[${manifest.replace(/\./g, "\\.")}\\] - \\d{4}-\\d{2}-\\d{2}$`, "m"));
 });
 
 test("the README carries no hand-bumped test count", () => {
@@ -117,7 +119,7 @@ test("public repo privacy guard: no personal emails, tailnet domains, or hardcod
   const tracked = [
     ...qmlFiles,
     "collector.ts", "fleet.ts", "power.ts", "scan.sh", "Ai.js", "Hud.js", "Layout.js", "Skins.js", "bar-insets.js",
-    "hypr/show-desktop.lua", "README.md", "manifest.json",
+    "hypr/show-desktop.lua", "README.md", "CHANGELOG.md", "manifest.json",
   ];
   const forbidden = /@gmail\.com\b|\.ts\.net\b|\/Users\/[A-Za-z0-9._-]+|\/home\/(?!alice\b)[A-Za-z0-9._-]+/i;
   const hits: string[] = [];
