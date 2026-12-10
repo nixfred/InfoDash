@@ -109,6 +109,8 @@ test("hypr/show-desktop.lua declares local active before clear_state and never f
   expect(clearIdx).toBeGreaterThan(declIdx);
   expect(lua).toContain("HYPRLAND_INSTANCE_SIGNATURE");
   expect(lua).not.toContain('dir = "/tmp"');
+  expect(lua).not.toContain('type(w.monitor) == "table"');
+  expect(lua).not.toContain('type(ws.monitor) == "table"');
 });
 
 test("public repo privacy guard: no personal emails, tailnet domains, or hardcoded user paths in tracked code/docs", () => {

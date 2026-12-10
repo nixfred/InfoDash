@@ -147,11 +147,16 @@ local function has_any_desktop_showing(mons)
   return false
 end
 
+local function is_obj(v)
+  local t = type(v)
+  return t == "userdata" or t == "table"
+end
+
 local function window_monitor_name(w)
-  if type(w.monitor) == "table" and type(w.monitor.name) == "string" then
+  if is_obj(w.monitor) and type(w.monitor.name) == "string" then
     return w.monitor.name
   end
-  if type(w.workspace) == "table" and type(w.workspace.monitor) == "table" and type(w.workspace.monitor.name) == "string" then
+  if is_obj(w.workspace) and is_obj(w.workspace.monitor) and type(w.workspace.monitor.name) == "string" then
     return w.workspace.monitor.name
   end
   return nil
@@ -209,7 +214,7 @@ local function rescue_desktop_windows(st, fallback_ws, skip_active_desktops)
   local fallback = fallback_ws or "1"
   for _, ws in ipairs(all_ws) do
     if is_desktop_ws(ws) and (not skip_active_desktops or not ws.visible) then
-      local mon = type(ws.monitor) == "table" and ws.monitor.name or nil
+      local mon = is_obj(ws.monitor) and ws.monitor.name or nil
       local target = (mon and mons[mon]) or fallback
       local ok_w, d_wins = pcall(hl.get_workspace_windows, ws)
       if ok_w and type(d_wins) == "table" then
@@ -369,7 +374,7 @@ end
 local function toggle_show_desktop()
   if toggling then return end
   toggling = true
-  pcall(function()
+  local ok, err = pcall(function()
     local mons = managed_monitors()
     if #mons == 0 then return end
     if has_any_desktop_showing(mons) then
@@ -378,6 +383,7 @@ local function toggle_show_desktop()
       hide_apps(mons)
     end
   end)
+  if not ok then io.stderr:write("show-desktop.lua: " .. tostring(err) .. "\n") end
   hl.timer(function()
     toggling = false
     if active then reconcile_exit() end
