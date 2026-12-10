@@ -6,11 +6,11 @@ import { join } from "node:path";
 
 const src = readFileSync(new URL("../Ai.js", import.meta.url), "utf8").replace(/^\.pragma library.*$/m, "");
 const SCRIPT = readFileSync(new URL("../scan.sh", import.meta.url), "utf8");
-const A: any = new Function(src + "; return { sections, build, scanResult, scanError, working, ago, etime, homeShort, clean, findHerdrWindow, sshTarget, RUN_WRAP, FOCUS_WRAP, WIN_FIND_CMD, splitWindows, echoPush, isEcho };")();
+const A: any = new Function(src + "; return { sections, build, scanResult, scanError, working, ago, etime, homeShort, clean, stripControl, findHerdrWindow, sshTarget, herdrClient, RUN_WRAP, FOCUS_WRAP, WIN_FIND_CMD, splitWindows, echoPush, consumeEcho, isEcho };")();
 
 const agent = (o: any) => ({ agent: "claude", agent_status: "idle", cwd: "/p/a", pane_id: "w1:p1", workspace_id: "w1", terminal_title_stripped: "T", agent_session: { value: "id1" }, ...o });
 const scan = (agents: any[], ws: any[], proc = "", snip = "") =>
-  `##NOW\n1000\n##AGENTS\n${JSON.stringify({ result: { agents } })}\n##WS\n${JSON.stringify({ result: { workspaces: ws } })}\n##PROC\n${proc}\n##SNIP\n${snip}\n`;
+  `##NOW\n1000\n##AGENTS\n${JSON.stringify({ result: { agents } })}\n##WS\n${JSON.stringify({ result: { workspaces: ws } })}\n##PROC\n${proc}\n##SNIP\n${snip}\n##END\n`;
 
 test("herdr agents become clickable rows with workspace, title, status and last activity", () => {
   const rows = A.build(scan([agent({ agent_status: "working", terminal_title_stripped: "Fix the picker", agent_session: { value: "s1" } })],
@@ -82,7 +82,7 @@ test("scan script: every section, escaped quotes survive, model found, cache wri
   withFakeHost((env, home) => {
     const run = () => execFileSync("sh", ["-c", SCRIPT], { encoding: "utf8", env, timeout: 20000 });
     const out = run();
-    for (const s of ["##NOW", "##AGENTS", "##WS", "##PROC", "##SNIP"]) expect(out).toContain(s);
+    for (const s of ["##NOW", "##AGENTS", "##WS", "##PROC", "##SNIP", "##END"]) expect(out).toContain(s);
     const rows = A.build(out);
     const r = rows.find((x: any) => x.kind === "herdr");
     expect(r.ws).toBe("proj");
@@ -97,7 +97,7 @@ test("scan script survives a missing herdr and a missing transcript dir", () => 
   const home = mkdtempSync(join(tmpdir(), "infodash-test-"));
   try {
     const out = execFileSync("sh", ["-c", SCRIPT], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: home }, timeout: 20000 });
-    for (const s of ["##NOW", "##AGENTS", "##WS", "##PROC", "##SNIP"]) expect(out).toContain(s);
+    for (const s of ["##NOW", "##AGENTS", "##WS", "##PROC", "##SNIP", "##END"]) expect(out).toContain(s);
     expect(Array.isArray(A.build(out))).toBe(true);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
@@ -107,57 +107,75 @@ const clients = (list: any[]) => JSON.stringify(list.map((c, i) => ({ address: "
 const ps = (rows: string[]) => rows.join("\n");
 
 test("remote host: a window running ssh to that host whose title herdr set to 'host: <workspace>'", () => {
-  const cl = clients([{ title: "Brave", class: "brave" }, { title: "larry: infodash", pid: 2000, address: "0xAA" }]);
-  expect(A.findHerdrWindow(cl, ps(["2000 1 kitty kitty", "2001 2000 bash bash --posix", "2002 2001 ssh ssh larry"]), "larry")).toBe("0xAA");
+  const cl = clients([{ title: "Brave", class: "brave" }, { title: "build: infodash", pid: 2000, address: "0xAA" }]);
+  expect(A.findHerdrWindow(cl, ps(["2000 1 kitty kitty", "2001 2000 bash bash --posix", "2002 2001 ssh ssh build"]), "build")).toBe("0xAA");
 });
 test("remote host: ssh running herdr, or herdr --machine, needs no title", () => {
   const cl = clients([{ title: "~", pid: 3000, address: "0xBB" }, { title: "~", pid: 3100, address: "0xCC" }]);
-  const p = ps(["3000 1 kitty kitty", "3001 3000 ssh ssh -t me@larry herdr", "3100 1 kitty kitty", "3101 3100 herdr herdr --machine larry"]);
-  expect(A.findHerdrWindow(cl, p, "larry")).toBe("0xCC");               // a herdr client for that machine is stronger evidence than ssh
-  expect(A.findHerdrWindow(cl, ps(["3000 1 kitty kitty", "3001 3000 ssh ssh -t me@larry herdr"]), "larry")).toBe("0xBB");
+  const p = ps(["3000 1 kitty kitty", "3001 3000 ssh ssh -t me@build herdr", "3100 1 kitty kitty", "3101 3100 herdr herdr --machine build"]);
+  expect(A.findHerdrWindow(cl, p, "build")).toBe("0xCC");               // a herdr client for that machine is stronger evidence than ssh
+  expect(A.findHerdrWindow(cl, ps(["3000 1 kitty kitty", "3001 3000 ssh ssh -t me@build herdr"]), "build")).toBe("0xBB");
   const tie = clients([{ title: "~", pid: 3000, address: "0xBB", focusHistoryID: 5 }, { title: "~", pid: 3100, address: "0xCC", focusHistoryID: 1 }]);
-  expect(A.findHerdrWindow(tie, ps(["3000 1 kitty kitty", "3001 3000 ssh ssh larry herdr", "3100 1 kitty kitty", "3101 3100 ssh ssh larry herdr"]), "larry")).toBe("0xCC");   // equal evidence: most recently focused
+  expect(A.findHerdrWindow(tie, ps(["3000 1 kitty kitty", "3001 3000 ssh ssh build herdr", "3100 1 kitty kitty", "3101 3100 ssh ssh build herdr"]), "build")).toBe("0xCC");   // equal evidence: most recently focused
 });
 test("a plain interactive ssh shell with an unrelated title is NOT a herdr window", () => {
   const cl = clients([{ title: "~", pid: 3000, address: "0xBB" }]);
-  expect(A.findHerdrWindow(cl, ps(["3000 1 kitty kitty", "3001 3000 ssh ssh larry"]), "larry")).toBe("");
+  expect(A.findHerdrWindow(cl, ps(["3000 1 kitty kitty", "3001 3000 ssh ssh build"]), "build")).toBe("");
 });
 test("a title alone never selects a window (a web page can set any title)", () => {
-  const cl = clients([{ title: "larry: pwned - Brave", pid: 6000, address: "0xDD", class: "brave" }]);
-  expect(A.findHerdrWindow(cl, ps(["6000 1 brave brave"]), "larry")).toBe("");
+  const cl = clients([{ title: "build: pwned - Brave", pid: 6000, address: "0xDD", class: "brave" }]);
+  expect(A.findHerdrWindow(cl, ps(["6000 1 brave brave"]), "build")).toBe("");
 });
 test("never picks another host, a lookalike host name, or an ssh whose host only appears as a later word", () => {
-  const cl = clients([{ title: "gus: x", pid: 4000, address: "0xCC" }, { title: "larry: y", pid: 4100, address: "0xDD" }, { title: "z", pid: 4200, address: "0xEE" }]);
-  const p = ps(["4000 1 kitty kitty", "4001 4000 ssh ssh gus", "4100 1 kitty kitty", "4101 4100 ssh ssh larryx", "4102 4100 ssh ssh my-larry", "4200 1 kitty kitty", "4201 4200 ssh ssh gus tail -f larry"]);
-  expect(A.findHerdrWindow(cl, p, "larry")).toBe("");
+  const cl = clients([{ title: "workstation: x", pid: 4000, address: "0xCC" }, { title: "build: y", pid: 4100, address: "0xDD" }, { title: "z", pid: 4200, address: "0xEE" }]);
+  const p = ps(["4000 1 kitty kitty", "4001 4000 ssh ssh workstation", "4100 1 kitty kitty", "4101 4100 ssh ssh buildx", "4102 4100 ssh ssh my-build", "4200 1 kitty kitty", "4201 4200 ssh ssh workstation tail -f build"]);
+  expect(A.findHerdrWindow(cl, p, "build")).toBe("");
 });
 test("local herdr: a client, not the server, and not a client attached to a remote machine", () => {
   const cl = clients([{ title: "~", pid: 5000, address: "0xEE" }, { title: "x", pid: 5100, address: "0xFF" }, { title: "y", pid: 5200, address: "0x11" }]);
-  const p = ps(["5000 1 kitty kitty", "5001 5000 herdr herdr", "5100 1 kitty kitty", "5101 5100 herdr herdr server", "5200 1 kitty kitty", "5201 5200 herdr herdr --machine larry"]);
+  const p = ps(["5000 1 kitty kitty", "5001 5000 herdr herdr", "5100 1 kitty kitty", "5101 5100 herdr herdr server", "5200 1 kitty kitty", "5201 5200 herdr herdr --machine build"]);
   expect(A.findHerdrWindow(cl, p, "")).toBe("0xEE");
-  expect(A.findHerdrWindow(cl, ps(["5200 1 kitty kitty", "5201 5200 herdr herdr --machine larry"]), "")).toBe("");
+  expect(A.findHerdrWindow(cl, ps(["5200 1 kitty kitty", "5201 5200 herdr herdr --machine build"]), "")).toBe("");
 });
 test("hidden and unmapped windows are skipped; windows sharing one process need a title", () => {
   const p = ps(["7000 1 term term", "7001 7000 herdr herdr"]);
   expect(A.findHerdrWindow(clients([{ pid: 7000, address: "0xA1", hidden: true }]), p, "")).toBe("");
   expect(A.findHerdrWindow(clients([{ pid: 7000, address: "0xA2", mapped: false }]), p, "")).toBe("");
   expect(A.findHerdrWindow(clients([{ pid: 7000, address: "0xA3", title: "shell" }, { pid: 7000, address: "0xA4", title: "herdr" }]), p, "")).toBe("0xA4");
+  // a hidden sibling sharing the same pid must not inflate pidCount and reject the sole visible window
+  expect(A.findHerdrWindow(clients([{ pid: 7000, address: "0xA5", title: "~", hidden: true }, { pid: 7000, address: "0xA6", title: "~" }]), p, "")).toBe("0xA6");
+});
+test("findHerdrWindow handles focusHistoryID -1, --machine=host, host named server, clustered ssh flags, and path-qualified herdr", () => {
+  const pTie = ps(["3000 1 kitty kitty", "3001 3000 herdr herdr", "3100 1 kitty kitty", "3101 3100 herdr herdr"]);
+  const clTie = clients([{ pid: 3000, address: "0x10", focusHistoryID: -1 }, { pid: 3100, address: "0x20", focusHistoryID: 0 }]);
+  expect(A.findHerdrWindow(clTie, pTie, "")).toBe("0x20");                               // active window (0) beats never-focused (-1)
+  expect(A.herdrClient("herdr --machine=build")).toEqual({ remote: "build" });
+  expect(A.herdrClient("herdr --remote=me@build")).toEqual({ remote: "build" });
+  expect(A.herdrClient("herdr -mbuild")).toEqual({ remote: "build" });
+  expect(A.herdrClient("herdr --machine server")).toEqual({ remote: "server" });          // host literally named "server" is not the server subcommand
+  expect(A.herdrClient("herdr server")).toBeNull();
+  const clEq = clients([{ pid: 3200, address: "0x30", title: "~" }]);
+  expect(A.findHerdrWindow(clEq, ps(["3200 1 kitty kitty", "3201 3200 herdr herdr --machine=build"]), "")).toBe("");
+  expect(A.findHerdrWindow(clEq, ps(["3200 1 kitty kitty", "3201 3200 herdr herdr --machine=build"]), "build")).toBe("0x30");
+  expect(A.findHerdrWindow(clEq, ps(["3200 1 kitty kitty", "3201 3200 ssh ssh -tp 2222 build /usr/bin/herdr"]), "build")).toBe("0x30");
 });
 test("no window, junk input and empty lists return an empty address", () => {
-  expect(A.findHerdrWindow("[]", "", "larry")).toBe("");
+  expect(A.findHerdrWindow("[]", "", "build")).toBe("");
   expect(A.findHerdrWindow("not json", "", "")).toBe("");
   expect(A.findHerdrWindow("null", "", "")).toBe("");
   expect(A.findHerdrWindow(clients([{ title: "x" }]), "garbage", "")).toBe("");
 });
-test("sshTarget parses options, user@host and the remote command", () => {
-  expect(A.sshTarget("ssh larry")).toEqual({ host: "larry", cmd: "" });
+test("sshTarget parses options, clustered flags, -P, user@host and the remote command", () => {
+  expect(A.sshTarget("ssh build")).toEqual({ host: "build", cmd: "" });
   expect(A.sshTarget("ssh -p 2222 -i /k me@box herdr --x")).toEqual({ host: "box", cmd: "herdr --x" });
+  expect(A.sshTarget("ssh -tp 2222 me@box herdr")).toEqual({ host: "box", cmd: "herdr" });
+  expect(A.sshTarget("ssh -p2222 -P tag box ls")).toEqual({ host: "box", cmd: "ls" });
   expect(A.sshTarget("ssh -o BatchMode=yes -- box ls")).toEqual({ host: "box", cmd: "ls" });
   expect(A.sshTarget("ssh")).toBeNull();
 });
 
 // ---- a dropped link must never look like "no sessions" or "idle" -------------------------------
-const GOOD = "##NOW\n1000\n##AGENTS\n" + JSON.stringify({ result: { agents: [{ pane_id: "p1", agent: "claude", agent_status: "working", cwd: "/w/a", workspace_id: "w1", terminal_title: "T" }] } }) + "\n##WS\n" + JSON.stringify({ result: { workspaces: [{ workspace_id: "w1", label: "alpha" }] } }) + "\n##PROC\n##SNIP\n";
+const GOOD = "##NOW\n1000\n##AGENTS\n" + JSON.stringify({ result: { agents: [{ pane_id: "p1", agent: "claude", agent_status: "working", cwd: "/w/a", workspace_id: "w1", terminal_title: "T" }] } }) + "\n##WS\n" + JSON.stringify({ result: { workspaces: [{ workspace_id: "w1", label: "alpha" }] } }) + "\n##PROC\n##SNIP\n##END\n";
 
 test("a good scan is live, not stale", () => {
   const r = A.scanResult(null, "box", GOOD, "", 5000);
@@ -202,7 +220,7 @@ test("rows from another host are never carried over", () => {
   expect(r.rows).toEqual([]);
   expect(r.stale).toBe(false);
 });
-test("the stderr line replaces the error text but keeps rows and staleness", () => {
+test("the stderr line replaces the error text but keeps rows and staleness, and rejects mismatched host", () => {
   const ok = A.scanResult(null, "box", GOOD, "", 5000);
   const bad = A.scanResult(ok, "box", "", "", 9000);
   const e = A.scanError(bad, "box", "Connection timed out");
@@ -211,7 +229,38 @@ test("the stderr line replaces the error text but keeps rows and staleness", () 
   expect(e.rows).toEqual(ok.rows);
   expect(e.okTs).toBe(5000);
   expect(A.scanError(ok, "box", "noise")).toBe(ok);     // a good scan has no error to replace
+  expect(A.scanError(bad, "other", "wrong host")).toBe(bad);
   expect(A.scanError(null, "box", "x")).toBeNull();
+  // passing errMsg directly to scanResult (atomic stdout+stderr finalize) carries the real ssh error immediately
+  const direct = A.scanResult(ok, "box", "", "", 9500, "Permission denied (publickey).");
+  expect(direct.stale).toBe(true);
+  expect(direct.rows).toEqual(ok.rows);
+  expect(direct.error).toBe("ssh box: Permission denied (publickey).");
+});
+test("mid-scan drop, timeout, or truncated JSON keeps live rows stale instead of wiping them", () => {
+  const ok = A.scanResult(null, "box", GOOD, "", 5000);
+  const dropped = A.scanResult(ok, "box", "##NOW\n1000\n##AGENTS\n{\"result\":", "", 9000);
+  expect(dropped.stale).toBe(true);
+  expect(dropped.rows).toEqual(ok.rows);
+  expect(dropped.error).toBe("ssh box: no data");
+  // even if ##END somehow arrived, corrupt non-empty ##AGENTS JSON must still mark stale
+  const corrupt = A.scanResult(ok, "box", "##NOW\n1000\n##AGENTS\n{broken\n##END\n", "", 9500);
+  expect(corrupt.stale).toBe(true);
+  expect(corrupt.rows).toEqual(ok.rows);
+});
+test("terminal_title keeps literal backslashes, remote fields strip bidi/control, and empty-cwd procs dedup against herdr", () => {
+  const rows = A.build(scan(
+    [agent({ terminal_title_stripped: "Fix C:\\new\\test and \\u0041", agent: "claude\u202e", agent_status: "working\n", cwd: "/p/a" })],
+    [{ workspace_id: "w1", label: "ws\u202ename\t1" }],
+    "11\tclaude\t500\t\n12\tclaude\t\t/p/b\n13\tclaude\t100\t"
+  ));
+  expect(rows.filter((r: any) => r.kind === "herdr")).toHaveLength(1);
+  expect(rows[0].title).toBe("Fix C:\\new\\test and \\u0041");
+  expect(rows[0].ws).toBe("ws name 1");
+  expect(rows[0].agent).toBe("claude");
+  expect(rows[0].status).toBe("working");
+  // pid 11 (empty cwd) matches the 1 herdr claude; pid 12 (empty etime) is skipped; only pid 13 remains extra
+  expect(rows.filter((r: any) => r.kind === "proc").map((r: any) => r.pid)).toEqual([13]);
 });
 
 
@@ -291,11 +340,19 @@ test("splitWindows with no marker, empty text or only the marker never throws", 
 });
 
 // ---- settings echoes
-test("the echo of an OLDER write is recognised as ours, an outside change is not", () => {
-  let l: string[] = []; l = A.echoPush(l, "t1"); l = A.echoPush(l, "t2");
-  expect(A.isEcho(l, "t1")).toBe(true); expect(A.isEcho(l, "t2")).toBe(true); expect(A.isEcho(l, "other")).toBe(false);
+test("the echo of an OLDER write is recognised, consumed on match, and expires by TTL so later reverts are applied", () => {
+  let l: any[] = []; l = A.echoPush(l, "t1", 8, 1000); l = A.echoPush(l, "t2", 8, 1010);
+  expect(A.isEcho(l, "t1", 1020)).toBe(true); expect(A.isEcho(l, "t2", 1020)).toBe(true); expect(A.isEcho(l, "other", 1020)).toBe(false);
+  // consuming t2 (the newest write) clears both t1 and t2 so a later external revert to t1 is NOT swallowed
+  const c2 = A.consumeEcho(l, "t2", 1020, 2500);
+  expect(c2.matched).toBe(true);
+  expect(c2.list).toEqual([]);
+  expect(A.consumeEcho(c2.list, "t1", 1030, 2500).matched).toBe(false);
+  // even if unconsumed, echoes expire after TTL
+  expect(A.consumeEcho(l, "t1", 5000, 2500)).toEqual({ matched: false, list: [] });
   expect(A.echoPush(["a", "b"], "a")).toEqual(["b", "a"]);                                // a repeat moves to the end, never doubles
-  for (let i = 0; i < 20; i++) l = A.echoPush(l, "w" + i);
-  expect(l).toHaveLength(8); expect(A.isEcho(l, "t1")).toBe(false);                        // only the last eight are kept
+  let plain: any[] = [];
+  for (let i = 0; i < 20; i++) plain = A.echoPush(plain, "w" + i);
+  expect(plain).toHaveLength(8); expect(A.isEcho(plain, "w0")).toBe(false);               // only the last eight are kept
   expect(A.isEcho(undefined, "x")).toBe(false);
 });

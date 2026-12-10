@@ -48,3 +48,9 @@ test("the host picker is not shaped by pins, but an ignored machine stays out of
   expect(names(listFleet(mixed, ["echo"]))).toEqual(["me", "alpha", "bravo", "zed"]);
   expect(names(listFleet(mixed, ["alpha"], 3))).toEqual(["me", "echo", "bravo"]);
 });
+test("empty strings in pin or ignore never match peers with empty dns", () => {
+  const peers = [{ name: "mullvad-us", dns: "", online: true }, { name: "box", dns: "box", online: true }];
+  expect(names(pickFleet(peers, [], [""]))).toEqual(["box", "mullvad-us"]);
+  expect(names(pickFleet(peers, [""], []))).toEqual(["box", "mullvad-us"]);
+  expect(names(listFleet(peers, [""]))).toEqual(["box", "mullvad-us"]);
+});

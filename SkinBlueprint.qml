@@ -7,6 +7,7 @@ import "Hud.js" as Hud
 Item {
   id: f
   TextMetrics { id: tmTag; text: panel ? panel.tag : ""; font.family: f.v ? f.v.mono : "monospace"; font.pixelSize: Math.max(7, Math.round(8.5 * f.u)); font.bold: false; font.letterSpacing: 0; font.italic: false }
+  TextMetrics { id: tmDim; text: Math.round(f.width / Math.max(0.1, f.u)) + " U  /  " + Math.round(f.height / Math.max(0.1, f.u)); font.family: f.v ? f.v.mono : "monospace"; font.pixelSize: Math.max(7, Math.round(8.5 * f.u)) }
   property var panel: null
   readonly property var v: panel ? panel.v : null
   readonly property real u: panel ? panel.u : 1
@@ -15,18 +16,24 @@ Item {
   readonly property real bodyY: Math.round(34 * u)
   readonly property real bodyW: width - 2 * bodyX
   readonly property real bodyH: height - bodyY - Math.round(24 * u)
-  readonly property real blockW: Math.max(Math.round(118 * u), tmTag.advanceWidth + Math.round(20 * u))
+  readonly property real blockW: Math.min(Math.max(0, width * 0.50), Math.max(Math.round(118 * u), tmTag.advanceWidth + Math.round(20 * u)))
+  readonly property real dimGap: tmDim.advanceWidth + Math.round(12 * u)
+  onUChanged: grid.requestPaint()
 
   Rectangle { anchors.fill: parent; color: f.v ? Hud.rgba(f.v.bg, f.v.panelAlpha) : "#000"; border.width: 1; border.color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.5) }
   Canvas {   // drafting grid
+    id: grid
     anchors.fill: parent
     onWidthChanged: requestPaint(); onHeightChanged: requestPaint()
-    Connections { target: f.v; function onLineChanged() { requestPaint() } }
+    Connections { target: f.v; function onLineChanged() { grid.requestPaint() } }
     onPaint: {
-      var c = getContext("2d"); c.reset()
+      if (width <= 0 || height <= 0) return
+      var c = getContext("2d")
+      if (!c) return
+      c.reset()
       if (!f.v) return
       c.strokeStyle = Hud.css(f.v.line, 0.10); c.lineWidth = 1
-      var s = Math.round(20 * f.u)
+      var s = Math.max(4, Math.round(20 * f.u))
       c.beginPath()
       for (var x = s; x < width; x += s) { c.moveTo(x + 0.5, 0); c.lineTo(x + 0.5, height) }
       for (var y = s; y < height; y += s) { c.moveTo(0, y + 0.5); c.lineTo(width, y + 0.5) }
@@ -41,7 +48,7 @@ Item {
       Rectangle { anchors.centerIn: parent; width: parent.width; height: 1; color: f.v ? f.v.line : "#0ff" }
       Rectangle { anchors.centerIn: parent; width: 1; height: parent.height; color: f.v ? f.v.line : "#0ff" } }
   }
-  // dimension line along the foot
+  // dimension line along the foot, cleanly split around the dimension text (no double-alpha mask or strikethrough)
   Shape {
     anchors.fill: parent
     ShapePath {
@@ -49,17 +56,23 @@ Item {
       PathMultiline {
         paths: {
           var y = f.height - Math.round(11 * f.u), x0 = Math.round(14 * f.u), x1 = f.width - Math.round(14 * f.u), a = Math.round(6 * f.u), t = Math.round(4 * f.u)
-          return [[Qt.point(x0, y), Qt.point(x1, y)],
-                  [Qt.point(x0 + a, y - t), Qt.point(x0, y), Qt.point(x0 + a, y + t)],
-                  [Qt.point(x1 - a, y - t), Qt.point(x1, y), Qt.point(x1 - a, y + t)],
-                  [Qt.point(x0, y - Math.round(7 * f.u)), Qt.point(x0, y + Math.round(7 * f.u))],
-                  [Qt.point(x1, y - Math.round(7 * f.u)), Qt.point(x1, y + Math.round(7 * f.u))]]
+          if (x1 <= x0 + 2 * a) return []
+          var cx = f.width / 2, gL = cx - f.dimGap / 2, gR = cx + f.dimGap / 2
+          var out = [
+            [Qt.point(x0 + a, y - t), Qt.point(x0, y), Qt.point(x0 + a, y + t)],
+            [Qt.point(x1 - a, y - t), Qt.point(x1, y), Qt.point(x1 - a, y + t)],
+            [Qt.point(x0, y - Math.round(7 * f.u)), Qt.point(x0, y + Math.round(7 * f.u))],
+            [Qt.point(x1, y - Math.round(7 * f.u)), Qt.point(x1, y + Math.round(7 * f.u))]
+          ]
+          if (gL > x0) out.push([Qt.point(x0, y), Qt.point(gL, y)])
+          if (gR < x1) out.push([Qt.point(gR, y), Qt.point(x1, y)])
+          return out
         }
       }
     }
   }
-  Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: f.height - Math.round(11 * f.u) - height / 2; width: dim.implicitWidth + Math.round(10 * f.u); height: Math.round(12 * f.u); color: f.v ? Hud.rgba(f.v.bg, f.v.panelAlpha) : "#000"
-    Text { textFormat: Text.PlainText; id: dim; anchors.centerIn: parent; text: Math.round(f.width / f.u) + " U  /  " + Math.round(f.height / f.u); color: f.v ? f.v.dim : "#888"
+  Item { anchors.horizontalCenter: parent.horizontalCenter; y: f.height - Math.round(11 * f.u) - height / 2; width: f.dimGap; height: Math.round(12 * f.u)
+    Text { textFormat: Text.PlainText; id: dim; anchors.centerIn: parent; text: tmDim.text; color: f.v ? f.v.dim : "#888"
            font.family: f.v ? f.v.mono : "monospace"; font.pixelSize: Math.max(7, Math.round(8.5 * f.u)); elide: Text.ElideNone } }
   // title with a drafting underline
   Text { textFormat: Text.PlainText;

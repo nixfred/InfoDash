@@ -156,3 +156,16 @@ test("rectKey: pointer positions inside one cell share a key, so a drag recomput
   }
   expect(calls).toBeLessThan(events / 3);                                               // at most a third of the events reach placeNear
 });
+
+test("clampRect guards NaN/undefined inputs and placeNear picks strictly optimal Manhattan distance", () => {
+  expect(L.clampRect({ x: NaN, y: NaN, w: NaN, h: NaN }, "cpu")).toEqual({ x: 0, y: 0, w: L.MINS.cpu.w, h: L.MINS.cpu.h });
+  const cur = L.defaults();
+  cur.cpu = { x: 28, y: 0, w: 6, h: 5 };
+  cur.mem = { x: 38, y: 0, w: 6, h: 5 };
+  const target = { x: 18, y: 4, w: 12, h: 7 };
+  const snapped = L.placeNear(cur, "fleet", target, 8);
+  expect(snapped).not.toBeNull();
+  expect(L.valid(snapped)).toBe(true);
+  const dist = Math.abs(snapped.fleet.x - target.x) + Math.abs(snapped.fleet.y - target.y);
+  expect(dist).toBeLessThanOrEqual(4);                                                   // (18, 0) at distance 4 beats (16, 7) at distance 5
+});

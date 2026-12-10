@@ -187,7 +187,7 @@ Everything is scriptable through `omarchy-shell infodash <command>`:
 | Command | Does |
 |---|---|
 | `toggleDashboard` | show or hide the panels |
-| `setDashboardVisible <on/off>` | set it explicitly |
+| `setDashboardVisible <on/off>` / `getDashboardVisible` | set or read panel visibility |
 | `setSkin <id>` / `getSkin` | choose or read the skin |
 | `cycleSkin` / `prevSkin` | next or previous skin |
 | `listSkins` | all skins, as JSON |
@@ -207,7 +207,7 @@ flowchart LR
     subgraph local[Your machine]
       C[collector.ts<br/>bun, every 2 s] -->|JSON| M[DashModel.qml<br/>state, settings, layout]
       M --> D[Desk<br/>behind your windows]
-      M --> O[Overlay<br/>SUPER + D]
+      M --> O[Overlay<br/>omarchy-shell shell toggle]
       S[(settings.json<br/>layout.json)] <--> M
     end
     SC[scan.sh<br/>POSIX sh] -->|local| M

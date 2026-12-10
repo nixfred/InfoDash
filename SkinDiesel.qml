@@ -25,19 +25,21 @@ Item {
   Rectangle { x: Math.round(3 * f.u); y: Math.round(3 * f.u); width: 1; height: f.height - Math.round(6 * f.u); color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.4) }
   Rectangle { x: Math.round(3 * f.u); y: f.height - Math.round(4 * f.u); width: f.width - Math.round(6 * f.u); height: 1; color: Qt.rgba(0, 0, 0, 0.45) }
   Rectangle { x: f.width - Math.round(4 * f.u); y: Math.round(3 * f.u); width: 1; height: f.height - Math.round(6 * f.u); color: Qt.rgba(0, 0, 0, 0.45) }
-  // rivets: bottom row, then the two sides
-  Repeater { model: Math.max(2, Math.floor((f.width - Math.round(36 * f.u)) / f.rs) + 1)
+  // rivets: bottom row, then the two sides (never invert or pile up on short panels)
+  readonly property real botSpan: f.width - Math.round(36 * f.u)
+  readonly property real sideSpan: f.height - Math.round(60 * f.u)
+  Repeater { model: f.botSpan >= f.rs ? Math.floor(f.botSpan / f.rs) + 1 : 0
     delegate: SkinRivet { required property int index; v: f.v; d: Math.round(6 * f.u); a: 0.6
-      x: Math.round(18 * f.u) + index * ((f.width - Math.round(36 * f.u)) / Math.max(1, Math.floor((f.width - Math.round(36 * f.u)) / f.rs))) - d / 2
+      x: Math.round(18 * f.u) + index * (f.botSpan / Math.max(1, Math.floor(f.botSpan / f.rs))) - d / 2
       y: f.height - Math.round(11 * f.u) } }
-  Repeater { model: Math.max(2, Math.floor((f.height - Math.round(60 * f.u)) / f.rs) + 1)
+  Repeater { model: f.sideSpan >= f.rs ? Math.floor(f.sideSpan / f.rs) + 1 : 0
     delegate: SkinRivet { required property int index; v: f.v; d: Math.round(6 * f.u); a: 0.6
       x: Math.round(6 * f.u)
-      y: Math.round(40 * f.u) + index * ((f.height - Math.round(60 * f.u)) / Math.max(1, Math.floor((f.height - Math.round(60 * f.u)) / f.rs))) - d / 2 } }
-  Repeater { model: Math.max(2, Math.floor((f.height - Math.round(60 * f.u)) / f.rs) + 1)
+      y: Math.round(40 * f.u) + index * (f.sideSpan / Math.max(1, Math.floor(f.sideSpan / f.rs))) - d / 2 } }
+  Repeater { model: f.sideSpan >= f.rs ? Math.floor(f.sideSpan / f.rs) + 1 : 0
     delegate: SkinRivet { required property int index; v: f.v; d: Math.round(6 * f.u); a: 0.6
       x: f.width - Math.round(12 * f.u)
-      y: Math.round(40 * f.u) + index * ((f.height - Math.round(60 * f.u)) / Math.max(1, Math.floor((f.height - Math.round(60 * f.u)) / f.rs))) - d / 2 } }
+      y: Math.round(40 * f.u) + index * (f.sideSpan / Math.max(1, Math.floor(f.sideSpan / f.rs))) - d / 2 } }
   // stencilled data plate
   Rectangle {
     x: Math.round(14 * f.u); y: Math.round(7 * f.u); width: f.plateW; height: Math.round(23 * f.u); radius: Math.round(3 * f.u)
@@ -48,7 +50,7 @@ Item {
            text: panel ? panel.title : ""; color: f.v ? f.v.bg : "#000"; elide: Text.ElideRight
            font.family: f.v ? f.v.mono : "sans-serif"; font.pixelSize: Math.max(9, Math.round(11 * f.u)); font.bold: true; font.letterSpacing: 3.4 * f.u }
   }
-  Rectangle { visible: tmTag.text !== ""; anchors.right: parent.right; anchors.rightMargin: Math.round(16 * f.u); y: Math.round(10 * f.u)
+  Rectangle { visible: tmTag.text !== "" && width > Math.round(12 * f.u); anchors.right: parent.right; anchors.rightMargin: Math.round(16 * f.u); y: Math.round(10 * f.u)
               height: Math.round(17 * f.u); width: Math.max(0, Math.min(f.width * 0.34, tmTag.advanceWidth + Math.round(14 * f.u), f.width - Math.round(14 * f.u) - f.plateW - Math.round(36 * f.u))); radius: Math.round(3 * f.u); color: "transparent"
               border.width: 1; border.color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.55)
     Text { textFormat: Text.PlainText; id: tagTxt; anchors.fill: parent; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter

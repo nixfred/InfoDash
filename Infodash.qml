@@ -17,16 +17,21 @@ Scope {
   id: root
 
   // Declared so omarchy-shell injects PluginShellApi (`if ("shell" in inst)`); the
-  // bar position/size bindings below are what move the HUD when the bar moves.
+  // per-screen bar position/size bindings below move the HUD when the bar moves or notches change size.
   property var shell: null
   readonly property int barFallbackInset: Math.round(40 * Style.fontScale)
-  readonly property var barEdgeInsets: BarInsets.insets(
-    shell && shell.bar ? { position: shell.bar.position, barSize: shell.bar.barSize, barHidden: shell.bar.barHidden } : null,
-    barFallbackInset)
 
   readonly property string home: Quickshell.env("HOME")
   readonly property string currentBackgroundLink: home + "/.local/state/omarchy/current/background"
   property string background: ""
+  // Omarchy 4.x BackgroundSwitch / BackgroundIntro read these from firstPartyServiceFor("omarchy.background").
+  readonly property string currentBackground: root.background
+  readonly property string displayedBackground: root.background
+  property int reloadVersion: 0
+  readonly property bool ready: root.background !== "" || root.passthrough
+  property int _bgSeq: 0
+  property int _readlinkSeq: 0
+  property int _bgSetSeq: 0
   property bool dashboardVisible: true
   readonly property real scrimAlpha: root.dashboardVisible ? Hud.backdropScrimAlpha(dash.transparency) : 0
   property var deskView: null
@@ -42,6 +47,12 @@ Scope {
     if (typeof Util.isVideoPath === "function") return Util.isVideoPath(path)
     return /\.(mp4|m4v|mov|webm|mkv|avi)$/i.test(String(path || ""))
   }
+  function backgroundUrl() {
+    if (root.videoBackground || root.background === "") return ""
+    var url = String(Util.fileUrl(root.background) || "")
+    if (url === "") return ""
+    return root.reloadVersion > 0 ? (url + (url.indexOf("?") >= 0 ? "&" : "?") + "v=" + root.reloadVersion) : url
+  }
   // OWE (Omarchy's wallpaper engine) hands the screen to its renderer for intros and video
   // wallpapers with `omarchy-shell background setSuspended true|false`. The stock background
   // answers it; a clone that does not makes OWE fall back to switching omarchy.background off and
@@ -51,23 +62,44 @@ Scope {
   // At a theme switch with an intro the shell maps a cover (a still of the outgoing wallpaper)
   // on the Bottom layer under this surface's namespace. It is mapped after the HUD, so it stacks
   // above it and hides the panels until it closes, most of a second. Hyprland restacks a layer
-  // surface last in its new layer when its layer changes, so step down to Background and back up:
-  // the cover already hides the HUD for those few frames, and the HUD returns above it.
+  // surface last in its new layer when its layer changes, so step down to Background for 2 rendered
+  // frames and back up: using FrameAnimation ensures Background is committed even if palette reload
+  // stalls the main thread, with a 300ms safety timer if the output is DPMS-off.
   property bool restacking: false
-  Timer { id: restackTimer; interval: 50; onTriggered: root.restacking = false }
+  property int _restackFrames: 0
+  property real _suppressOpenUntil: 0
+  FrameAnimation {
+    id: restackAnim
+    running: root.restacking
+    onTriggered: {
+      root._restackFrames -= 1
+      if (root._restackFrames <= 0) root.restacking = false
+    }
+  }
+  Timer { id: restackSafety; interval: 300; running: root.restacking; onTriggered: root.restacking = false }
   Connections {
     target: Hyprland
     function onRawEvent(event) {
-      if (event.name !== "openlayer" || event.data !== "omarchy-background" || root.restacking) return
-      root.restacking = true
-      restackTimer.restart()
+      if (event.name !== "openlayer" || event.data !== "omarchy-background") return
+      if (Date.now() < root._suppressOpenUntil) return
+      root._restackFrames = 2
+      if (!root.restacking) root.restacking = true
+      restackSafety.restart()
     }
   }
   // A video wallpaper (or an intro) is Omarchy's own daemon on its own layer: step aside for it.
   readonly property bool videoBackground: root.isVideo(root.background)
   readonly property bool passthrough: root.videoBackground || root.suspended
-  function refreshBackground() { if (!readlinkProc.running) readlinkProc.running = true }
-  function setBackground(path) { root.background = String(path || "").trim() }
+  function refreshBackground() {
+    if (!readlinkProc.running) {
+      root._readlinkSeq = root._bgSeq
+      readlinkProc.running = true
+    }
+  }
+  function setBackground(path) {
+    root._bgSeq += 1
+    root.background = String(path || "").trim()
+  }
   function applyThemePayload(colorsB64, shellB64) {
     try { Commons.Color.loadColors(Util.decodeBase64(colorsB64)) } catch (e) {}
     try { Commons.Color.loadShell(Util.decodeBase64(shellB64)) } catch (e2) {}
@@ -83,7 +115,13 @@ Scope {
   Process {
     id: readlinkProc
     command: ["readlink", "-f", root.currentBackgroundLink]
-    stdout: StdioCollector { onStreamFinished: root.setBackground(String(text || "")) }
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var p = String(text || "").trim()
+        if (root._readlinkSeq !== root._bgSeq || p === "") return
+        if (p !== root.background) root.setBackground(p)
+      }
+    }
   }
   Timer { interval: 5000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.refreshBackground() }
 
@@ -95,20 +133,24 @@ Scope {
       onStreamFinished: {
         var selected = String(text || "").trim()
         if (selected.length > 0 && selected.length <= 4096 && selected.charAt(0) === "/" && !bgSetProc.running) {
+          root._bgSetSeq = root._bgSeq
           bgSetProc.command = ["omarchy-theme-bg-set", selected]
           bgSetProc.running = true
         }
       }
     }
   }
-  Process { id: bgSetProc; onExited: root.refreshBackground() }
+  Process {
+    id: bgSetProc
+    onExited: if (root._bgSetSeq === root._bgSeq) root.refreshBackground()
+  }
 
   // Same contract as the built-in background plugin, so the CLI keeps working.
   IpcHandler {
     target: "background"
     function refresh(): void { root.refreshBackground() }
     function set(path: string): void { root.setBackground(path) }
-    function setInstant(path: string): void { root.setBackground(path) }
+    function setInstant(path: string): void { root.reloadVersion += 1; root.setBackground(path) }
     // Must exist and exit 0: if it fails OWE removes this plugin from shell.json (see `suspended`).
     function setSuspended(value: string): void { root.suspended = String(value) === "true" }
     // omarchy-theme-set announces the next wallpaper so a layer can decode it early; nothing to warm here.
@@ -162,32 +204,49 @@ Scope {
       screen: modelData
       // Hyprland leaves a mapped layer at its old origin when a monitor moves
       // (undock); RemapGuard pulses it unmapped so the compositor re-places it.
-      visible: !remapGuard.remapping && !(root.passthrough && !root.dashboardVisible)
+      // Keep mapped during passthrough so desktop right-click / double-click wallpaper gestures still work.
+      visible: !remapGuard.remapping
+      onVisibleChanged: if (visible) root._suppressOpenUntil = Date.now() + 250
       anchors { top: true; bottom: true; left: true; right: true }
-      color: root.passthrough ? "transparent" : dash.themeBackground
+      // Always transparent so setSuspended never flips the Wayland surface opaque/alpha format (avoids black flash).
+      color: "transparent"
       WlrLayershell.namespace: "omarchy-background"
-      // Bottom (above the wallpaper layer, below every window) with on-demand focus: a surface
-      // only learns that CTRL is held while it has keyboard focus, and CTRL+drag edits the layout.
+      // Bottom (above the wallpaper layer, below every window) with on-demand focus when panels are visible:
+      // a surface only learns that CTRL is held while it has keyboard focus, and CTRL+drag edits the layout.
       WlrLayershell.layer: root.restacking ? WlrLayer.Background : WlrLayer.Bottom
-      WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+      WlrLayershell.keyboardFocus: root.dashboardVisible ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
       exclusionMode: ExclusionMode.Ignore
       updatesEnabled: true
 
       readonly property var hyprlandMonitor: Hyprland.monitorFor(modelData)
       readonly property var visibleWorkspace: hyprlandMonitor ? hyprlandMonitor.activeWorkspace : null
       readonly property bool fullscreenHere: visibleWorkspace ? visibleWorkspace.hasFullscreen : false
+      readonly property var _barSizes: root.shell && root.shell.bar ? root.shell.bar.barSizes : null
+      readonly property var barEdgeInsets: {
+        var _ = panel._barSizes
+        var b = root.shell && root.shell.bar ? root.shell.bar : null
+        var sz = b ? (typeof b.barSizeFor === "function" ? b.barSizeFor(String(modelData.name || "")) : b.barSize) : 0
+        return BarInsets.insets(b ? { position: b.position, barSize: sz, barHidden: b.barHidden } : null, root.barFallbackInset)
+      }
 
       RemapGuard { id: remapGuard; window: panel }
+
+      // Solid backdrop behind static wallpapers, hidden during video/intro passthrough.
+      Rectangle {
+        anchors.fill: parent
+        visible: !root.passthrough
+        color: dash.themeBackground
+      }
 
       // Wallpaper stays at full brightness; an optional backdrop scrim only kicks in below 50% transparency.
       WaveWallpaper {
         anchors.fill: parent
         visible: !root.passthrough
-        source: root.videoBackground ? "" : Util.fileUrl(root.background)
+        source: root.backgroundUrl()
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         cache: true
-        playing: !panel.fullscreenHere
+        playing: !panel.fullscreenHere && !root.passthrough && panel.visible
       }
       Rectangle {
         anchors.fill: parent
@@ -209,11 +268,12 @@ Scope {
         desk: dash
         interactive: true
         screenName: String(modelData.name || "")
-        topInset: root.barEdgeInsets.top
-        rightInset: root.barEdgeInsets.right
-        bottomInset: root.barEdgeInsets.bottom
-        leftInset: root.barEdgeInsets.left
+        topInset: panel.barEdgeInsets.top
+        rightInset: panel.barEdgeInsets.right
+        bottomInset: panel.barEdgeInsets.bottom
+        leftInset: panel.barEdgeInsets.left
         visible: root.dashboardVisible
+        animationsActive: root.dashboardVisible && !panel.fullscreenHere && panel.visible
         onBackgroundSwitchRequested: if (!bgSwitchProc.running) bgSwitchProc.running = true
       }
     }

@@ -1,26 +1,33 @@
 import { test, expect } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync, symlinkSync, existsSync, statSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, chmodSync, rmSync, symlinkSync, existsSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// The real collector, run with fake tools first on PATH and (for the GPU code) a fake /sys tree, so what it does
-// with a failing checkupdates, a stopped tailscale or a sleeping GPU is exercised for real.
+// The real collector, run with isolated fake tools on PATH and a fake /sys tree, so every collector subsystem
+// (checkupdates, tailscale, GPUs, PCIe, USB, df, pactl, ip, hwmon, seed file) is exercised deterministically
+// without ever touching real host binaries or waking real hardware.
 const COLLECTOR = new URL("../collector.ts", import.meta.url).pathname;
 
-type Rig = { dir: string; bin: string; sys: string; stub: (name: string, script: string) => void; file: (rel: string, body: string) => void };
+type Rig = { dir: string; bin: string; sys: string; stub: (name: string, script: string) => void; unstub: (name: string) => void; file: (rel: string, body: string) => void };
 function rig(): Rig {
   const dir = mkdtempSync(join(tmpdir(), "infodash-col-")), bin = join(dir, "bin"), sys = join(dir, "sys");
   mkdirSync(bin); mkdirSync(sys);
+  const stub = (name: string, script: string) => { writeFileSync(join(bin, name), "#!/bin/sh\n" + script + "\n"); chmodSync(join(bin, name), 0o755); };
+  const unstub = (name: string) => { rmSync(join(bin, name), { force: true }); };
+  // Default fast no-op stubs for every external tool so tests never leak into host checkupdates/nvidia-smi/tailscale/pactl.
+  for (const t of ["lspci", "df", "nvidia-smi", "ip", "pactl", "tailscale", "busctl", "omarchy-theme-current", "omarchy-toggle-nightlight"]) {
+    stub(t, "exit 0");
+  }
+  stub("checkupdates", "exit 2");
   return {
-    dir, bin, sys,
-    stub: (name, script) => { writeFileSync(join(bin, name), "#!/bin/sh\n" + script + "\n"); chmodSync(join(bin, name), 0o755); },
+    dir, bin, sys, stub, unstub,
     file: (rel, body) => { mkdirSync(join(dir, rel, ".."), { recursive: true }); writeFileSync(join(dir, rel), body); },
   };
 }
-async function once(r: Rig): Promise<any> {
+async function once(r: Rig, extraEnv: Record<string, string> = {}): Promise<any> {
   const p = Bun.spawn([process.execPath, COLLECTOR, "--once"], {
     stdout: "pipe", stderr: "ignore", stdin: "ignore",
-    env: { ...process.env, PATH: `${r.bin}:${process.env.PATH}`, INFODASH_SYSFS: r.sys, XDG_RUNTIME_DIR: "" },
+    env: { ...process.env, PATH: `${r.bin}:/usr/bin:/bin`, INFODASH_SYSFS: r.sys, XDG_RUNTIME_DIR: "", ...extraEnv },
   });
   const out = await new Response(p.stdout).text();
   await p.exited;
@@ -28,15 +35,24 @@ async function once(r: Rig): Promise<any> {
 }
 const done = (r: Rig) => rmSync(r.dir, { recursive: true, force: true });
 
-test("pending updates: a failing or missing check is '--', not 'checking...' for ever", async () => {
+test("pending updates: some, none, failing, and missing checkupdates binary all settle cleanly", async () => {
   const mk = (script: string) => { const r = rig(); r.stub("checkupdates", script); return r; };
+  const missing = rig(); missing.unstub("checkupdates");
   const rigs = [mk("printf 'a 1 -> 2\\nb 1 -> 2\\nc 1 -> 2\\n'; exit 0"), mk("exit 2"), mk("exit 1")];
   try {
-    const [some, none, failed] = (await Promise.all(rigs.map(once))).map((j) => j.ledger);
+    const [some, none, failed] = (await Promise.all(rigs.map((r) => once(r)))).map((j) => j.ledger);
+    // Run missing-binary case with PATH pointing strictly at missing.bin (no /usr/bin) so checkupdates cannot be found
+    const p = Bun.spawn([process.execPath, COLLECTOR, "--once"], {
+      stdout: "pipe", stderr: "ignore", stdin: "ignore",
+      env: { ...process.env, PATH: missing.bin, INFODASH_SYSFS: missing.sys, XDG_RUNTIME_DIR: "" },
+    });
+    const missJson = JSON.parse((await new Response(p.stdout).text()).trim().split("\n").pop() as string);
+    await p.exited;
     expect(some).toMatchObject({ updates: 3, updatesDone: true });
     expect(none).toMatchObject({ updates: 0, updatesDone: true });               // exit 2 = nothing to update
     expect(failed).toMatchObject({ updates: null, updatesDone: true });          // could not tell: the panel shows "--"
-  } finally { rigs.forEach(done); }
+    expect(missJson.ledger).toMatchObject({ updates: null, updatesDone: true }); // binary not installed: "--"
+  } finally { rigs.forEach(done); done(missing); }
 });
 
 const peer = (HostName: string, Online: boolean) => ({ HostName, DNSName: HostName + ".tail.example.", OS: "linux", Online });
@@ -62,25 +78,44 @@ test("fleet: the eight shown are the ones that are up, the host picker gets ever
   } finally { done(a); done(b); }
 });
 
-// A fake /sys/class/drm/card0 -> a PCI device with the files the collector reads.
-function gpuCard(r: Rig, vendor: string, status: string, extra: Record<string, string> = {}) {
-  const dev = "devices/pci0000:00/0000:01:00.0";
-  r.file(`sys/${dev}/class`, "0x030000\n"); r.file(`sys/${dev}/vendor`, vendor + "\n"); r.file(`sys/${dev}/boot_vga`, "0\n");
+// A fake /sys/class/drm/cardN -> a PCI device with the files the collector reads.
+function gpuCard(r: Rig, vendor: string, status: string, extra: Record<string, string> = {}, cardName = "card0", slot = "0000:01:00.0", cardExtra: Record<string, string> = {}) {
+  const dev = `devices/pci0000:00/${slot}`;
+  r.file(`sys/${dev}/class`, "0x030000\n"); r.file(`sys/${dev}/vendor`, vendor + "\n"); r.file(`sys/${dev}/boot_vga`, cardName === "card0" ? "1\n" : "0\n");
   r.file(`sys/${dev}/power/runtime_status`, status + "\n");
   for (const [k, v] of Object.entries(extra)) r.file(`sys/${dev}/${k}`, v + "\n");
-  mkdirSync(join(r.sys, "class/drm/card0"), { recursive: true });
-  symlinkSync(join(r.sys, dev), join(r.sys, "class/drm/card0/device"));
+  mkdirSync(join(r.sys, `class/drm/${cardName}`), { recursive: true });
+  for (const [k, v] of Object.entries(cardExtra)) r.file(`sys/class/drm/${cardName}/${k}`, v + "\n");
+  symlinkSync(join(r.sys, dev), join(r.sys, `class/drm/${cardName}/device`));
 }
-const smi = (r: Rig) => r.stub("nvidia-smi", `touch ${r.dir}/smi-ran\nprintf '00000000:01:00.0, Fake RTX, 41, 7, 12.5, 300, 512, 6144\\n'`);
+const smi = (r: Rig, lines = "00000000:01:00.0, Fake RTX, 41, 7, 12.5, 300, 512, 6144") =>
+  r.stub("nvidia-smi", `printf '%s\\n' "$*" > ${r.dir}/smi-args\ntouch ${r.dir}/smi-ran\nprintf '${lines}\\n'`);
 
-test("a sleeping NVIDIA GPU is not woken: nvidia-smi is never run and the panel says asleep", async () => {
-  const r = rig(); gpuCard(r, "0x10de", "suspended"); smi(r);
+test("a sleeping or suspending NVIDIA GPU is not woken: nvidia-smi is never run and the panel says asleep", async () => {
+  const r1 = rig(); gpuCard(r1, "0x10de", "suspended"); smi(r1);
+  const r2 = rig(); gpuCard(r2, "0x10de", "suspending"); smi(r2);
+  try {
+    const [j1, j2] = await Promise.all([once(r1), once(r2)]);
+    expect(existsSync(join(r1.dir, "smi-ran"))).toBe(false);
+    expect(existsSync(join(r2.dir, "smi-ran"))).toBe(false);
+    expect(j1.gpus).toHaveLength(1);
+    expect(j1.gpus[0]).toMatchObject({ vendor: "nvidia", tempC: null, loadPct: null });
+    expect(j1.gpus[0].note).toContain("asleep");
+    expect(j2.gpus[0].note).toContain("asleep");
+  } finally { done(r1); done(r2); }
+});
+test("mixed multi-NVIDIA queries only the awake slot via -i and handles >16-bit PCI domains", async () => {
+  const r = rig();
+  gpuCard(r, "0x10de", "active", {}, "card0", "10000:01:00.0");
+  gpuCard(r, "0x10de", "suspended", {}, "card1", "0000:02:00.0");
+  smi(r, "00010000:01:00.0, Awake RTX, 52, 22, 45.0, 1200, 1024, 12288");
   try {
     const j = await once(r);
-    expect(existsSync(join(r.dir, "smi-ran"))).toBe(false);
-    expect(j.gpus).toHaveLength(1);
-    expect(j.gpus[0]).toMatchObject({ vendor: "nvidia", tempC: null, loadPct: null });
-    expect(j.gpus[0].note).toContain("asleep");
+    expect(readFileSync(join(r.dir, "smi-args"), "utf8")).toContain("-i 10000:01:00.0");
+    const awake = j.gpus.find((g: any) => g.slot === "10000:01:00.0");
+    const asleep = j.gpus.find((g: any) => g.slot === "0000:02:00.0");
+    expect(awake).toMatchObject({ name: "Awake RTX", tempC: 52, loadPct: 22, vramTotalMB: 12288, note: "" });
+    expect(asleep.note).toContain("asleep");
   } finally { done(r); }
 });
 test("an awake NVIDIA GPU is read through nvidia-smi as before", async () => {
@@ -92,28 +127,124 @@ test("an awake NVIDIA GPU is read through nvidia-smi as before", async () => {
     expect(j.gpus[0].note).toBe("");
   } finally { done(r); }
 });
-test("no NVIDIA card: nvidia-smi is not even started. A sleeping AMD GPU's sensors are not read", async () => {
+test("no NVIDIA card: nvidia-smi is not even started. A sleeping AMD GPU's sensors are not read; Intel iGPU clockMHz is not hidden", async () => {
   const r = rig(); gpuCard(r, "0x1002", "suspended", { gpu_busy_percent: "55" }); smi(r);
   const awake = rig(); gpuCard(awake, "0x1002", "active", { gpu_busy_percent: "55" });
+  const intel = rig(); gpuCard(intel, "0x8086", "active", {}, "card0", "0000:00:02.0", { gt_cur_freq_mhz: "1100" });
   try {
-    const [j, w] = await Promise.all([once(r), once(awake)]);
+    const [j, w, igpu] = await Promise.all([once(r), once(awake), once(intel)]);
     expect(existsSync(join(r.dir, "smi-ran"))).toBe(false);
     expect(j.gpus[0].loadPct).toBeNull();                                          // the file says 55; it was left alone
     expect(j.gpus[0].note).toContain("asleep");
     expect(w.gpus[0].loadPct).toBe(55);                                            // the same card awake is read
-  } finally { done(r); done(awake); }
+    expect(igpu.gpus[0]).toMatchObject({ vendor: "intel", clockMHz: 1100, note: "" });
+  } finally { done(r); done(awake); done(intel); }
 });
 
-test("the snapshot the overlay seeds from is private: mode 0600 whatever the umask", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "infodash-seed-")), run = join(dir, "run");
+test("pcie skips runtime-suspended devices before touching link attributes and omits bridges", async () => {
+  const r = rig();
+  const mkPci = (slot: string, cls: string, status: string, w: string, mx: string, spd: string) => {
+    r.file(`sys/bus/pci/devices/${slot}/class`, cls + "\n");
+    r.file(`sys/bus/pci/devices/${slot}/power/runtime_status`, status + "\n");
+    r.file(`sys/bus/pci/devices/${slot}/current_link_width`, w + "\n");
+    r.file(`sys/bus/pci/devices/${slot}/max_link_width`, mx + "\n");
+    r.file(`sys/bus/pci/devices/${slot}/current_link_speed`, spd + "\n");
+  };
+  mkPci("0000:01:00.0", "0x030000", "suspended", "16", "16", "16.0 GT/s PCIe");   // sleeping dGPU: must be skipped
+  mkPci("0000:02:00.0", "0x010802", "active", "4", "4", "16.0 GT/s PCIe");        // awake NVMe: shown
+  mkPci("0000:00:01.0", "0x060400", "active", "16", "16", "16.0 GT/s PCIe");      // PCI bridge: skipped
+  r.stub("lspci", `printf '0000:02:00.0 "Non-Volatile memory controller" "Samsung Electronics Co Ltd" "NVMe SSD [990 PRO]"\\n'`);
+  try {
+    const j = await once(r);
+    expect(j.pcie).toEqual([{ slot: "0000:02:00.0", name: "990 PRO", speed: "16.0 GT/s", width: 4, maxWidth: 4 }]);
+  } finally { done(r); }
+});
+
+test("usb resolves real PCI slot through usbN symlink and preserves AMD vendor name from lspci", async () => {
+  const r = rig();
+  const realUsb = "devices/pci0000:00/0000:00:14.0/usb1";
+  r.file(`sys/${realUsb}/busnum`, "1\n");
+  r.file(`sys/${realUsb}/speed`, "10000\n");
+  r.file(`sys/${realUsb}/product`, "xHCI Host Controller\n");
+  mkdirSync(join(r.sys, "bus/usb/devices"), { recursive: true });
+  symlinkSync(join(r.sys, realUsb), join(r.sys, "bus/usb/devices/usb1"));
+  r.file("sys/bus/usb/devices/1-1/devnum", "2\n");
+  r.file("sys/bus/usb/devices/1-1/speed", "480\n");
+  r.file("sys/bus/usb/devices/1-1/bDeviceClass", "00\n");
+  r.file("sys/bus/usb/devices/1-1/idVendor", "1234\n");
+  r.file("sys/bus/usb/devices/1-1/idProduct", "5678\n");
+  r.file("sys/bus/usb/devices/1-1/product", "Keychron K2\n");
+  r.file("sys/bus/usb/devices/1-1/bNumInterfaces", "2\n");
+  r.stub("lspci", `printf '0000:00:14.0 "USB controller" "Advanced Micro Devices, Inc. [AMD]" "FCH USB XHCI Controller"\\n'`);
+  try {
+    const j = await once(r);
+    expect(j.usb.controllers).toHaveLength(1);
+    expect(j.usb.controllers[0]).toMatchObject({ id: "XHC-A", pci: "0000:00:14.0", name: "AMD FCH USB XHCI Controller", speed: "SS+" });
+    expect(j.usb.controllers[0].devices[0]).toMatchObject({ name: "Keychron K2", meta: "2 IF" });
+  } finally { done(r); }
+});
+
+test("storage keeps valid mounts when df exits 1 due to an unreadable mountpoint", async () => {
+  const r = rig();
+  r.stub("df", `printf 'Filesystem Type 1B-blocks Used Avail Mounted on\\n/dev/nvme0n1p2 btrfs 500000000000 100000000000 400000000000 /\\n'; exit 1`);
+  try {
+    const j = await once(r);
+    expect(j.storage.mounts).toHaveLength(1);
+    expect(j.storage.mounts[0]).toMatchObject({ mount: "/", pct: 20 });
+  } finally { done(r); }
+});
+
+test("audio enforces LC_NUMERIC=C for pactl and never emits NaNk on unusual sample specs", async () => {
+  const r = rig();
+  r.stub("pactl", `
+if [ "$1" = "-f" ] && [ "$3" = "list" ] && [ "$4" = "sinks" ]; then
+  printf '%s' "$LC_NUMERIC|$LC_ALL" > ${r.dir}/pactl-locale
+  printf '[{"index":1,"name":"out","description":"Studio DAC","state":"RUNNING","sample_specification":"s32le  2ch  n/a","properties":{"device.bus":"usb"}}]\\n'
+elif [ "$1" = "get-default-sink" ]; then
+  printf 'out\\n'
+else
+  printf '[]\\n'
+fi`);
+  try {
+    const j = await once(r, { LC_ALL: "de_DE.UTF-8", LANG: "de_DE.UTF-8" });
+    expect(readFileSync(join(r.dir, "pactl-locale"), "utf8")).toBe("C|");
+    expect(j.audio.sinks).toHaveLength(1);
+    expect(j.audio.sinks[0]).toMatchObject({ node: "Studio DAC", fmt: "s32le", ch: "2", rate: "", isDefault: true });
+  } finally { done(r); }
+});
+
+test("cpu hwmon prefers Tdie over Tctl and never overwrites a valid temperature with null", async () => {
+  const r = rig();
+  r.file("sys/class/hwmon/hwmon0/name", "k10temp\n");
+  r.file("sys/class/hwmon/hwmon0/temp1_label", "Tctl\n");
+  r.file("sys/class/hwmon/hwmon0/temp1_input", "72000\n");
+  r.file("sys/class/hwmon/hwmon0/temp2_label", "Tdie\n");
+  r.file("sys/class/hwmon/hwmon0/temp2_input", "61500\n");
+  r.file("sys/class/hwmon/hwmon0/temp2_crit", "90000\n");
+  r.file("sys/class/hwmon/hwmon0/temp3_label", "Tctl\n");                         // missing temp3_input: must not wipe tempC
+  try {
+    const j = await once(r);
+    expect(j.cpu.tempC).toBe(61.5);
+    expect(j.cpu.tjmax).toBe(90);
+  } finally { done(r); }
+});
+
+test("the snapshot the overlay seeds from is valid JSON, private (0600 whatever the umask), and leaves no stale tmp files", async () => {
+  const r = rig(), run = join(r.dir, "run");
   mkdirSync(run, { mode: 0o700 });
   const oldMask = process.umask(0o002);                                            // a group-writable umask: the file must still come out 0600
-  const p = Bun.spawn([process.execPath, COLLECTOR, "--interval", "500"], { stdout: "ignore", stderr: "ignore", stdin: "ignore", env: { ...process.env, XDG_RUNTIME_DIR: run } });
+  const p = Bun.spawn([process.execPath, COLLECTOR, "--interval", "500"], {
+    stdout: "ignore", stderr: "ignore", stdin: "ignore",
+    env: { ...process.env, PATH: `${r.bin}:/usr/bin:/bin`, INFODASH_SYSFS: r.sys, XDG_RUNTIME_DIR: run },
+  });
   process.umask(oldMask);
   try {
     const seed = join(run, "infodash-snap.json");
     for (let i = 0; i < 40 && !existsSync(seed); i++) await Bun.sleep(100);
     expect(existsSync(seed)).toBe(true);
     expect(statSync(seed).mode & 0o777).toBe(0o600);
-  } finally { p.kill(); await p.exited; rmSync(dir, { recursive: true, force: true }); }
+    const parsed = JSON.parse(readFileSync(seed, "utf8"));
+    expect(parsed.v).toBe(1);
+    expect(readdirSync(run).filter((f) => f.includes(".tmp."))).toEqual([]);
+  } finally { p.kill(); await p.exited; done(r); }
 });

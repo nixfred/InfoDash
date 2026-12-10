@@ -19,6 +19,9 @@ Item {
   readonly property real frac: known ? Hud.clamp(value / 100, 0, 1) : 0
   property real shown: frac
   Behavior on shown { SpringAnimation { spring: 2.4; damping: 0.24; epsilon: 0.002 } }
+  onUChanged: face.requestPaint()
+  onWarnChanged: face.requestPaint()
+  onVChanged: face.requestPaint()
 
   Item {
     id: dial
@@ -30,20 +33,26 @@ Item {
       id: face
       anchors.fill: parent
       onWidthChanged: requestPaint()
+      onHeightChanged: requestPaint()
       Connections { target: s.v; function onAccentChanged() { face.requestPaint() } function onLineChanged() { face.requestPaint() } function onDangerChanged() { face.requestPaint() } function onInkChanged() { face.requestPaint() } function onMonoChanged() { face.requestPaint() } }
       onPaint: {
-        var ctx = getContext("2d"); ctx.reset()
+        if (width <= 0 || height <= 0) return
+        var ctx = getContext("2d")
+        if (!ctx) return
+        ctx.reset()
         var cx = width / 2, cy = height / 2, r = dial.r
         if (!s.v || !(r > 12)) return
         var a0 = 0.75 * Math.PI, sw = 1.5 * Math.PI, i, a
         ctx.lineCap = "butt"
         ctx.lineWidth = 3 * s.u; ctx.strokeStyle = Hud.css(s.v.line, 0.45)
         ctx.beginPath(); ctx.arc(cx, cy, r, a0, a0 + sw); ctx.stroke()
-        ctx.lineWidth = 6 * s.u; ctx.strokeStyle = Hud.css(s.v.danger, 0.85)
-        ctx.beginPath(); ctx.arc(cx, cy, r - 3 * s.u, a0 + sw * s.warn, a0 + sw); ctx.stroke()
+        if (r > 3 * s.u) {
+          ctx.lineWidth = 6 * s.u; ctx.strokeStyle = Hud.css(s.v.danger, 0.85)
+          ctx.beginPath(); ctx.arc(cx, cy, r - 3 * s.u, a0 + sw * s.warn, a0 + sw); ctx.stroke()
+        }
         for (i = 0; i <= 50; i++) {
           a = a0 + sw * i / 50
-          var big = i % 5 === 0, t = r - (big ? 10 : 5) * s.u
+          var big = i % 5 === 0, t = Math.max(2, r - (big ? 10 : 5) * s.u)
           ctx.strokeStyle = Hud.css(i / 50 >= s.warn ? s.v.danger : s.v.ink, big ? 0.95 : 0.45); ctx.lineWidth = big ? Math.max(1.4, 1.6 * s.u) : 1
           ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * t, cy + Math.sin(a) * t); ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); ctx.stroke()
         }
@@ -53,9 +62,9 @@ Item {
         if (tr > 14 * s.u) for (i = 0; i <= 5; i++) { a = a0 + sw * i / 5; ctx.fillText(String(i * 20), cx + Math.cos(a) * tr, cy + Math.sin(a) * tr) }
       }
     }
-    // digital readout, in the gap at the bottom of the scale
-    T { anchors.horizontalCenter: parent.horizontalCenter; y: parent.height * 0.5 + dial.r * 0.48
-        text: s.known ? Hud.num(s.value) + s.unit : "--"; sz: 20; u: s.u; mono: s.v ? s.v.mono : "monospace"
+    // digital readout, cleanly anchored inside the bottom gap of the dial so it never collides with CPU LOAD
+    T { anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: Math.round(2 * s.u) }
+        text: s.known ? Hud.num(s.value) + s.unit : "--"; sz: Math.max(9, Math.min(20, dial.r / Math.max(0.1, s.u) * 0.42)); u: s.u; mono: s.v ? s.v.mono : "monospace"
         c: s.v ? (s.frac > s.warn ? s.v.danger : s.v.ink) : "#fff"; font.bold: true; elide: Text.ElideNone }
     Item {
       x: dial.width / 2; y: dial.height / 2

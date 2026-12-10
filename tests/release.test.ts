@@ -67,3 +67,60 @@ test("real-time transparency slider lives in the bottom System Ledger and wires 
   expect(host).toContain("function setTransparency(");
   expect(host).toContain("function getTransparency(");
 });
+
+test("Skins.js registry is valid, cycles cleanly, falls back on unknown IDs, and every frame file exists", () => {
+  const src = read("Skins.js").replace(/^\.pragma library.*$/m, "");
+  const S: any = new Function(src + "; return { list, DEFAULT, get, valid, next };")();
+  expect(S.list.length).toBe(9);
+  expect(S.valid(S.DEFAULT)).toBe(true);
+  expect(S.valid("nonexistent")).toBe(false);
+  expect(S.get("nonexistent").id).toBe(S.DEFAULT);
+  expect(S.next(S.DEFAULT, 1)).not.toBe(S.DEFAULT);
+  expect(S.next(S.next(S.DEFAULT, 1), -1)).toBe(S.DEFAULT);
+  const files = new Set(qmlFiles);
+  for (const s of S.list) expect(files.has(s.frame)).toBe(true);
+});
+
+test("bar-insets.js applies fallback when bar is missing or barSize is 0 (unloaded), and zero when barHidden", () => {
+  const src = read("bar-insets.js").replace(/^\.pragma library.*$/m, "");
+  const B: any = new Function(src + "; return { insets, whole };")();
+  expect(B.insets(null, 40)).toEqual({ top: 40, right: 0, bottom: 0, left: 0 });
+  expect(B.insets({ position: "top", barSize: 0, barHidden: false }, 40)).toEqual({ top: 40, right: 0, bottom: 0, left: 0 });
+  expect(B.insets({ position: "right", barSize: 0, barHidden: false }, 40)).toEqual({ top: 0, right: 40, bottom: 0, left: 0 });
+  expect(B.insets({ position: "bottom", barSize: 32, barHidden: false }, 40)).toEqual({ top: 0, right: 0, bottom: 32, left: 0 });
+  expect(B.insets({ position: "left", barSize: 36, barHidden: true }, 40)).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+  expect(B.insets({ position: "bogus", barSize: 28, barHidden: false }, 40)).toEqual({ top: 28, right: 0, bottom: 0, left: 0 });
+});
+
+test("blink timers gate on liveVisible and Infodash exposes Omarchy 4.x BackgroundSwitch properties", () => {
+  expect(read("DashView.qml")).toContain("view.liveVisible");
+  expect(read("Skin8Bit.qml")).toContain("f.v.liveVisible");
+  expect(read("SkinNostromo.qml")).toContain("f.v.liveVisible");
+  const host = read("Infodash.qml");
+  expect(host).toContain("readonly property string currentBackground:");
+  expect(host).toContain("readonly property string displayedBackground:");
+});
+
+test("hypr/show-desktop.lua declares local active before clear_state and never falls back to /tmp", () => {
+  const lua = read("hypr/show-desktop.lua");
+  const declIdx = lua.indexOf("local active = false");
+  const clearIdx = lua.indexOf("local function clear_state()");
+  expect(declIdx).toBeGreaterThan(0);
+  expect(clearIdx).toBeGreaterThan(declIdx);
+  expect(lua).toContain("HYPRLAND_INSTANCE_SIGNATURE");
+  expect(lua).not.toContain('dir = "/tmp"');
+});
+
+test("public repo privacy guard: no personal emails, tailnet domains, or hardcoded user paths in tracked code/docs", () => {
+  const tracked = [
+    ...qmlFiles,
+    "collector.ts", "fleet.ts", "power.ts", "scan.sh", "Ai.js", "Hud.js", "Layout.js", "Skins.js", "bar-insets.js",
+    "hypr/show-desktop.lua", "README.md", "manifest.json",
+  ];
+  const forbidden = /@gmail\.com\b|\.ts\.net\b|\/Users\/[A-Za-z0-9._-]+|\/home\/(?!alice\b)[A-Za-z0-9._-]+/i;
+  const hits: string[] = [];
+  for (const f of tracked) {
+    if (forbidden.test(read(f))) hits.push(f);
+  }
+  expect(hits).toEqual([]);
+});

@@ -18,7 +18,9 @@ Item {
   readonly property real bodyH: height - bodyY - Math.round(compact ? 12 * u : 26 * u)
 
   function outline(i, w, h) {      // stepped-corner polygon, inset by i
-    var s = f.st, pts = []
+    var s = f.st
+    if (w < 2 * (i + 3 * s) || h < 2 * (i + 3 * s)) return []
+    var pts = []
     pts.push(Qt.point(i + 3 * s, i), Qt.point(w - i - 3 * s, i), Qt.point(w - i - 3 * s, i + s), Qt.point(w - i - 2 * s, i + s), Qt.point(w - i - 2 * s, i + 2 * s), Qt.point(w - i - s, i + 2 * s), Qt.point(w - i - s, i + 3 * s), Qt.point(w - i, i + 3 * s))
     pts.push(Qt.point(w - i, h - i - 3 * s), Qt.point(w - i - s, h - i - 3 * s), Qt.point(w - i - s, h - i - 2 * s), Qt.point(w - i - 2 * s, h - i - 2 * s), Qt.point(w - i - 2 * s, h - i - s), Qt.point(w - i - 3 * s, h - i - s), Qt.point(w - i - 3 * s, h - i))
     pts.push(Qt.point(i + 3 * s, h - i), Qt.point(i + 3 * s, h - i - s), Qt.point(i + 2 * s, h - i - s), Qt.point(i + 2 * s, h - i - 2 * s), Qt.point(i + s, h - i - 2 * s), Qt.point(i + s, h - i - 3 * s), Qt.point(i, h - i - 3 * s))
@@ -44,6 +46,7 @@ Item {
       strokeColor: f.v ? Hud.rgba(f.v.line, 0.45) : "#0ff"; strokeWidth: 1
       PathMultiline {
         paths: {
+          if (f.compact) return []
           var out = [], cx = f.width / 2, y0 = Math.round(27 * f.u), L = Math.round(11 * f.u)
           for (var a = -70; a <= 70; a += 20) {
             var r = a * Math.PI / 180
@@ -66,7 +69,7 @@ Item {
     delegate: Item { required property int index
       readonly property real edge: index === 0 ? title.x - Math.round(10 * f.u) : title.x + title.width + Math.round(10 * f.u)
       Rectangle { x: index === 0 ? Math.round(20 * f.u) : parent.edge + Math.round(8 * f.u); y: Math.round(16 * f.u)
-                  width: index === 0 ? parent.edge - Math.round(28 * f.u) : f.width - Math.round(20 * f.u) - (parent.edge + Math.round(8 * f.u)); height: 1
+                  width: Math.max(0, index === 0 ? parent.edge - Math.round(28 * f.u) : f.width - Math.round(20 * f.u) - (parent.edge + Math.round(8 * f.u))); height: 1
                   color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.55) }
       Rectangle { x: parent.edge - width / 2 + (index === 0 ? 0 : Math.round(0 * f.u)); y: Math.round(16 * f.u) - height / 2; width: Math.round(6 * f.u); height: width; rotation: 45
                   color: f.v ? f.v.accent : "#0ff" } }

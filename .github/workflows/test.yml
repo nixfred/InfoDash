@@ -10,14 +10,20 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
       - run: bun test
-  # Advisory: qmllint cannot resolve Quickshell or Omarchy's qs.* modules here, so it only shows syntax errors
-  # and obvious mistakes. It never fails the run.
-  qmllint:
+  # Checks QML syntax errors via qmllint (ignoring Quickshell/Omarchy qs.* module resolution warnings),
+  # plus shellcheck on scan.sh and luac syntax check on hypr/show-desktop.lua.
+  lint:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y qt6-declarative-dev-tools
+      - run: sudo apt-get update && sudo apt-get install -y qt6-declarative-dev-tools shellcheck lua5.4
+      - run: shellcheck -x scan.sh
+      - run: luac -p hypr/show-desktop.lua
       - run: |
           L=$(command -v qmllint6 || command -v qmllint-qt6 || command -v qmllint || ls /usr/lib/qt6/bin/qmllint)
-          "$L" *.qml || true
+          out=$("$L" *.qml 2>&1 || true)
+          printf '%s\n' "$out"
+          if printf '%s\n' "$out" | grep -qE '^Error:'; then
+            echo "qmllint reported hard errors"
+            exit 1
+          fi

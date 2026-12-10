@@ -18,6 +18,7 @@ function insets(bar, fallbackTop) {
   if (!bar) return { top: fallback, right: 0, bottom: 0, left: 0 }
   if (bar.barHidden === true) return { top: 0, right: 0, bottom: 0, left: 0 }
   var size = whole(bar.barSize)
+  if (size === 0) size = fallback
   var position = String(bar.position || "top")
   if (position !== "top" && position !== "right" && position !== "bottom" && position !== "left")
     position = "top"

@@ -42,10 +42,14 @@ function inBounds(r) { return r.x >= 0 && r.y >= 0 && r.w >= 1 && r.h >= 1 && r.
 // Round to whole cells, enforce the minimum size, keep inside the grid.
 function clampRect(r, id) {
   var m = MINS[id] || { w: 1, h: 1 }
-  var w = Math.max(m.w, Math.min(COLS, Math.round(r.w)))
-  var h = Math.max(m.h, Math.min(ROWS, Math.round(r.h)))
-  var x = Math.max(0, Math.min(COLS - w, Math.round(r.x)))
-  var y = Math.max(0, Math.min(ROWS - h, Math.round(r.y)))
+  var rw = r && isFinite(r.w) ? r.w : m.w
+  var rh = r && isFinite(r.h) ? r.h : m.h
+  var rx = r && isFinite(r.x) ? r.x : 0
+  var ry = r && isFinite(r.y) ? r.y : 0
+  var w = Math.max(m.w, Math.min(COLS, Math.round(rw)))
+  var h = Math.max(m.h, Math.min(ROWS, Math.round(rh)))
+  var x = Math.max(0, Math.min(COLS - w, Math.round(rx)))
+  var y = Math.max(0, Math.min(ROWS - h, Math.round(ry)))
   return { x: x, y: y, w: w, h: h }
 }
 
@@ -148,24 +152,26 @@ function place(layout, id, rect) {
 }
 
 // Like place(), but when the exact spot is impossible, snap to the closest legal one
-// (searching outward a few cells), so a drag feels magnetic instead of refusing.
+// (searching outward by pure Manhattan rings), so a drag feels magnetic instead of refusing.
 function placeNear(layout, id, rect, reach) {
   var r = clampRect(rect, id)
   var res = place(layout, id, r)
   if (res) return res
-  var best = null, bestD = 1e9
+  var tried = {}
+  tried[r.x + "," + r.y] = true
   for (var d = 1; d <= reach; d++) {
     for (var dx = -d; dx <= d; dx++) {
-      for (var dy = -d; dy <= d; dy++) {
-        var dist = Math.abs(dx) + Math.abs(dy)
-        if (dist !== d && Math.max(Math.abs(dx), Math.abs(dy)) !== d) continue
-        if (dist >= bestD) continue
-        var c = clampRect({ x: r.x + dx, y: r.y + dy, w: r.w, h: r.h }, id)
+      var ady = d - Math.abs(dx)
+      var dys = ady === 0 ? [0] : [-ady, ady]
+      for (var k = 0; k < dys.length; k++) {
+        var c = clampRect({ x: r.x + dx, y: r.y + dys[k], w: r.w, h: r.h }, id)
+        var key = c.x + "," + c.y
+        if (tried[key]) continue
+        tried[key] = true
         var p = place(layout, id, c)
-        if (p) { best = p; bestD = dist }
+        if (p) return p
       }
     }
-    if (best) return best
   }
   return null
 }

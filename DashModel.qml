@@ -19,8 +19,8 @@ Item {
   property var snap: ({})
   property bool ready: false
   property string error: ""
-  readonly property string collectorPath: Qt.resolvedUrl("collector.ts").toString().replace(/^file:\/\//, "")
-  readonly property string version: "0.2.8"
+  readonly property string collectorPath: decodeURIComponent(Qt.resolvedUrl("collector.ts").toString().replace(/^file:\/\//, ""))
+  readonly property string version: "0.2.9"
 
   // --- layout store ------------------------------------------------------------
   // One file for every monitor: { "version": 1, "screens": { "DP-3": { panelId: {x,y,w,h} } } }.
@@ -66,7 +66,8 @@ Item {
   property string snippetStrip: ""
   property bool settingsReady: false         // the file has been read (or found missing): scans may start
   property string _lastWritten: ""           // the newest file content this instance knows (its own write or the last reload)
-  property var _echoes: []                   // the last few contents this instance wrote: the file-changed event of an OLDER write is not a change by someone else
+  property var _echoes: []                   // recent writes with timestamps: consumed on reload and expired quickly
+  property var _pendingPatch: null           // patches requested before settingsReady are merged once disk state loads
   readonly property real fontMin: 0.8
   readonly property real fontMax: 1.5
   readonly property real transparencyMin: 0.0
@@ -74,9 +75,29 @@ Item {
   Timer { id: saveTransparencyTimer; interval: 150; onTriggered: root.saveSettings({ transparency: root.transparency }) }
   // Host names reach ssh, so only plain tailnet-style names are accepted (never a leading dash).
   function validHost(h) { return h === "" || /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(h) }
+  function _parseNum(v) {
+    if (v === null || v === undefined || typeof v === "boolean") return NaN
+    var s = String(v).trim()
+    if (s === "") return NaN
+    var n = Number(s)
+    return isFinite(n) ? n : NaN
+  }
+  function _flushPendingSettings() {
+    if (!root._pendingPatch) return
+    var p = root._pendingPatch
+    root._pendingPatch = null
+    root.saveSettings(p)
+  }
   // Write only the given keys, merged into the newest known content, so an instance holding a stale
   // copy cannot clobber a change made by the other one.
   function saveSettings(patch) {
+    if (!root.settingsReady) {
+      var q = {}
+      if (root._pendingPatch) for (var ek in root._pendingPatch) q[ek] = root._pendingPatch[ek]
+      for (var pk in patch) q[pk] = patch[pk]
+      root._pendingPatch = q
+      return
+    }
     var cur = {}
     try { cur = JSON.parse(root._lastWritten !== "" ? root._lastWritten : settingsFile.text()) } catch (e) { cur = {} }
     if (typeof cur !== "object" || cur === null || Array.isArray(cur)) cur = {}
@@ -84,7 +105,7 @@ Item {
     for (var k in patch) cur[k] = patch[k]
     var t = JSON.stringify(cur, null, 1)
     root._lastWritten = t
-    root._echoes = Ai.echoPush(root._echoes, t, 8)
+    root._echoes = Ai.echoPush(root._echoes, t, 8, Date.now())
     settingsFile.setText(t)
   }
   function setSkin(id) {
@@ -92,13 +113,13 @@ Item {
     root.skinId = id; root.saveSettings({ skin: id }); return true
   }
   function setFontScale(v) {
-    v = Number(v)
+    v = root._parseNum(v)
     if (!isFinite(v)) return false
     root.fontScale = Math.round(Math.max(root.fontMin, Math.min(root.fontMax, v)) * 100) / 100
     root.saveSettings({ fontScale: root.fontScale }); return true
   }
   function setTransparency(v, commitNow) {
-    v = Number(v)
+    v = root._parseNum(v)
     if (!isFinite(v)) return false
     var next = Hud.clampTransparency(v)
     root.transparency = next
@@ -109,6 +130,7 @@ Item {
   function setAiHost(h) {
     h = String(h || "").trim()
     if (!root.validHost(h)) return false
+    if (h === root.aiHost && (root.aiData !== null || aiFetch.running)) return true
     root.aiHost = h; root.aiData = null; root.saveSettings({ aiHost: h })
     root.kickScan()
     return true
@@ -120,23 +142,32 @@ Item {
     atomicWrites: true
     printErrors: false
     onFileChanged: reload()
-    onLoadFailed: root.settingsReady = true
+    onLoadFailed: { root.settingsReady = true; root._flushPendingSettings() }
     onLoaded: {
       var t = text()
-      if (t === root._lastWritten || Ai.isEcho(root._echoes, t)) { root.settingsReady = true; return }      // the echo of our own write, the newest or an older one
+      var echo = Ai.consumeEcho(root._echoes, t, Date.now(), 2500)
+      root._echoes = echo.list
+      if (echo.matched || t === root._lastWritten) { root.settingsReady = true; root._flushPendingSettings(); return }
       root._lastWritten = t
-      root._echoes = []                                                       // someone else wrote: our older writes are history, so a later revert to one of them is a real change
+      root._echoes = []                                                       // someone else wrote: our older writes are history
       try {
         var o = JSON.parse(t)
         if (o && Skins.valid(o.skin)) root.skinId = o.skin
         if (o && typeof o.fontScale === "number" && o.fontScale >= root.fontMin && o.fontScale <= root.fontMax) root.fontScale = o.fontScale
-        if (o && typeof o.transparency === "number" && o.transparency >= root.transparencyMin && o.transparency <= root.transparencyMax) root.transparency = Hud.clampTransparency(o.transparency)
+        if (o && typeof o.transparency === "number" && o.transparency >= root.transparencyMin && o.transparency <= root.transparencyMax) {
+          saveTransparencyTimer.stop()
+          root.transparency = Hud.clampTransparency(o.transparency)
+        }
         if (o && typeof o.aiHost === "string" && root.validHost(o.aiHost) && o.aiHost !== root.aiHost) { root.aiHost = o.aiHost; root.aiData = null; root.kickScan() }
         function hostList(a) { return Array.isArray(a) ? a.filter(function(h) { return typeof h === "string" && h !== "" && root.validHost(h) }).slice(0, 16) : [] }
-        if (o) { root.fleet = hostList(o.fleet); root.fleetIgnore = hostList(o.fleetIgnore) }
-        if (o && typeof o.snippetStrip === "string" && o.snippetStrip.length < 400) root.snippetStrip = o.snippetStrip
+        if (o) {
+          root.fleet = hostList(o.fleet)
+          root.fleetIgnore = hostList(o.fleetIgnore)
+          root.snippetStrip = (typeof o.snippetStrip === "string" && o.snippetStrip.length < 400) ? o.snippetStrip : ""
+        }
       } catch (e) {}
       root.settingsReady = true
+      root._flushPendingSettings()
     }
   }
 
@@ -147,10 +178,20 @@ Item {
   // output capped, and a watchdog kills a scan that is still running after 20 s, so one dead host
   // can never freeze the panel.
   property var aiData: null                  // { host, rows: [...], error: "", ts }
-  property string _aiErr: ""
   property string _script: ""                // scan.sh, loaded below
-  FileView { id: scanFile; path: Qt.resolvedUrl("scan.sh").toString().replace(/^file:\/\//, ""); onLoaded: root._script = text() }
+  FileView {
+    id: scanFile
+    path: decodeURIComponent(Qt.resolvedUrl("scan.sh").toString().replace(/^file:\/\//, ""))
+    onLoaded: root._script = text()
+    onLoadFailed: root.aiData = Ai.scanResult(root.aiData, root.aiHost, "", root.snippetStrip, Date.now(), "failed to read scan.sh")
+  }
   property string _runHost: ""               // the host the scan in flight was started for
+  property int _scanSeq: 0                   // bumped on start and deliberate cancel; guards stale stdout/stderr callbacks
+  property int _runSeq: 0
+  property string _scanOut: ""
+  property string _scanErr: ""
+  property bool _scanOutDone: false
+  property bool _scanErrDone: false
   readonly property var _sshBase: ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4",
                                    "-o", "ServerAliveInterval=3", "-o", "ServerAliveCountMax=2",
                                    "-o", "ControlMaster=auto", "-o", "ControlPersist=90",
@@ -171,9 +212,28 @@ Item {
   }
   Timer { id: aiWatchdog; interval: 20000; running: aiFetch.running; onTriggered: aiFetch.running = false }
   Timer { id: aiKick; interval: 300; onTriggered: root.startScan() }
-  function startScan() { if (!aiFetch.running && root.settingsReady && root._script !== "") { root._runHost = root.aiHost; aiFetch.running = true } }
-  // a host change: stop the scan in flight (it is for the old host), then scan the new one
-  function kickScan() { aiFetch.running = false; aiKick.restart() }
+  function startScan() {
+    if (!root.active || aiFetch.running || !root.settingsReady || root._script === "") return
+    root._scanSeq += 1
+    root._runSeq = root._scanSeq
+    root._runHost = root.aiHost
+    root._scanOut = ""
+    root._scanErr = ""
+    root._scanOutDone = false
+    root._scanErrDone = false
+    aiFetch.running = true
+  }
+  // a host change: cancel the scan in flight (bump _scanSeq so its closing streams are ignored), then scan the new host
+  function kickScan() {
+    root._scanSeq += 1
+    aiFetch.running = false
+    aiKick.stop()
+    if (root.active && root.settingsReady && root._script !== "") aiKick.restart()
+  }
+  function _finishScan() {
+    if (root._runSeq !== root._scanSeq || !root._scanOutDone || !root._scanErrDone || root._runHost !== root.aiHost) return
+    root.aiData = Ai.scanResult(root.aiData, root._runHost, root._scanOut, root.snippetStrip, Date.now(), root._scanErr)
+  }
   function _b64(str) {
     var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     var s = unescape(encodeURIComponent(String(str || ""))), out = "", i = 0
@@ -193,15 +253,18 @@ Item {
       : root._sshBase.concat(["--", root._runHost, "echo " + b64 + " | base64 -d | sh"]))
     stdout: StdioCollector {
       onStreamFinished: {
-        if (root._runHost !== root.aiHost) return                     // a late result for a host that is no longer selected
-        root.aiData = Ai.scanResult(root.aiData, root._runHost, String(text), root.snippetStrip, Date.now())
+        if (root._runSeq !== root._scanSeq || root._runHost !== root.aiHost) return
+        root._scanOut = String(text)
+        root._scanOutDone = true
+        root._finishScan()
       }
     }
     stderr: StdioCollector {
       onStreamFinished: {
-        if (root._runHost !== root.aiHost) return
-        var e = String(text).trim().split("\n").pop()
-        if (e !== "") root.aiData = Ai.scanError(root.aiData, root._runHost, e)
+        if (root._runSeq !== root._scanSeq || root._runHost !== root.aiHost) return
+        root._scanErr = String(text).trim().split("\n").pop() || ""
+        root._scanErrDone = true
+        root._finishScan()
       }
     }
   }
@@ -209,6 +272,7 @@ Item {
   // herdr client window on THIS machine so the user's own focus lands on it. If the session is not
   // open in herdr nothing happens (its row is not clickable, and herdr refuses an unknown pane).
   property string focusHost: ""
+  property string _winFindHost: ""
   signal focusJumped()
   // The two links in the header. Only these exact addresses are ever opened, in the default browser;
   // the summon overlay closes so the browser is not hidden behind it.
@@ -221,24 +285,25 @@ Item {
   }
   Process {
     id: aiFocus
-    onExited: function(code) { if (code === 0 && !winFind.running) winFind.running = true }
+    onExited: function(code) { if (code === 0 && !winFind.running) { root._winFindHost = root.focusHost; winFind.running = true } }
   }
   Timer { id: aiFocusWatchdog; interval: 15000; running: aiFocus.running; onTriggered: aiFocus.running = false }
+  Timer { id: winFindWatchdog; interval: 5000; running: winFind.running; onTriggered: winFind.running = false }
   Process {
     id: winFind
     command: ["sh", "-c", Ai.WIN_FIND_CMD]
     stdout: StdioCollector {
       onStreamFinished: {
         var w = Ai.splitWindows(String(text))      // never a bare split on "##PS": a window title can contain it
-        var addr = Ai.findHerdrWindow(w.clients, w.ps, root.focusHost)
-        if (addr !== "" && /^0x[0-9a-f]+$/.test(addr)) { Hyprland.dispatch("hl.dsp.focus({ window = \"address:" + addr + "\" })"); root.focusJumped() }
+        var addr = Ai.findHerdrWindow(w.clients, w.ps, root._winFindHost)
+        if (addr !== "" && /^0x[0-9a-fA-F]+$/.test(addr)) { Hyprland.dispatch("hl.dsp.focus({ window = \"address:" + addr + "\" })"); root.focusJumped() }
       }
     }
   }
   function focusAiPane(pane) {
     pane = String(pane || "")
     if (!/^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/.test(pane)) return false
-    if (aiFocus.running) return false
+    if (aiFocus.running || winFind.running) return false
     root.focusHost = root.aiHost
     aiFocus.command = ["sh", "-c", root._focusWrap, "sh"].concat(root.aiHost === "" ? ["herdr", "agent", "focus", pane]
                                           : root._sshBase.concat(["--", root.aiHost, "herdr agent focus " + pane]))
@@ -278,6 +343,7 @@ Item {
     watchChanges: true
     printErrors: false
     onLoaded: root.parseColors(text())
+    onLoadFailed: root.parseColors("")
     onFileChanged: reload()
   }
   // The theme dir is a symlink swap; watching the file alone can miss it.
@@ -292,9 +358,10 @@ Item {
   property bool pause: false
   // the host lists are command line arguments, so a change means a restart
   property bool _rehost: false
+  property bool _expectExit: false
   readonly property string hostKey: root.fleet.join(",") + "|" + root.fleetIgnore.join(",")
-  onHostKeyChanged: if (collector.running) { root._rehost = true; root.pause = true; rehost.restart() }
-  Timer { id: rehost; interval: 200; onTriggered: root.pause = false }
+  onHostKeyChanged: if (collector.running) { root._rehost = true; root._expectExit = true; root.pause = true; rehost.restart() }
+  Timer { id: rehost; interval: 2000; onTriggered: { root._rehost = false; root.pause = false } }
   Process {
     id: collector
     command: ["bun", root.collectorPath, "--interval", String(root.intervalMs)]
@@ -313,7 +380,14 @@ Item {
       }
     }
     onExited: function(code) {
-      if (!root.active || root._rehost) { root._rehost = false; return }
+      var expected = root._expectExit || root._rehost || !root.active
+      var rehosting = root._rehost
+      root._rehost = false
+      root._expectExit = false
+      if (expected) {
+        if (rehosting) { rehost.stop(); Qt.callLater(function() { root.pause = false }) }
+        return
+      }
       root.error = "collector exited (" + code + "), retrying"
       root.pause = true
       retry.restart()
@@ -327,7 +401,7 @@ Item {
     command: ["cat", (Quickshell.env("XDG_RUNTIME_DIR") || "/nonexistent") + "/infodash-snap.json"]
     stdout: StdioCollector {
       onStreamFinished: {
-        if (root.ready) return
+        if (!root.active || root.ready) return
         try {
           var o = JSON.parse(text)
           if (o && o.v === 1 && (Date.now() - o.ts) < 600000) { root.snap = o; root.ready = true }
@@ -337,9 +411,21 @@ Item {
   }
   Component.onCompleted: if (root.active && !root.ready) seed.running = true
   // when hidden the data goes stale: drop "ready" so the next show seeds from the newest snapshot
-  onActiveChanged: { if (root.active) { if (!root.ready) seed.running = true } else root.ready = false }
+  onActiveChanged: {
+    if (root.active) {
+      root.nowMs = Date.now()
+      if (!root.ready) seed.running = true
+      if (root.settingsReady && root._script !== "") root.kickScan()
+    } else {
+      if (collector.running) root._expectExit = true
+      root._scanSeq += 1
+      aiKick.stop()
+      aiFetch.running = false
+      root.ready = false
+    }
+  }
   property real nowMs: Date.now()            // for "how old is this frame" displays
-  Timer { interval: 1000; repeat: true; running: root.active; onTriggered: root.nowMs = Date.now() }
+  Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: root.active; onTriggered: root.nowMs = Date.now() }
   // A binding, never an assignment: the pause flag is what stops and restarts it.
   Timer { id: retry; interval: 3000; onTriggered: root.pause = false }
 }

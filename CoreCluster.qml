@@ -15,17 +15,22 @@ Item {
   readonly property real cellH: grid.rows ? height / grid.rows : 0
   readonly property real d: Math.max(0, Math.min(cellW, cellH) - Math.round(3 * u))
   readonly property real r: Math.max(0, d / 2 - 1)
+  onVChanged: faces.requestPaint()
 
   Canvas {
     id: faces
     anchors.fill: parent
-    readonly property string key: cc.count + ":" + cc.grid.cols + ":" + width + "x" + height + ":" + cc.d
+    readonly property string key: cc.count + ":" + cc.grid.cols + ":" + width + "x" + height + ":" + cc.d + ":" + Math.round(cc.u * 100) + ":" + Math.round(cc.warn * 100)
     onKeyChanged: requestPaint()
     Connections { target: cc.v; function onLineChanged() { faces.requestPaint() } function onDangerChanged() { faces.requestPaint() } function onInkChanged() { faces.requestPaint() } }
     onPaint: {
-      var ctx = getContext("2d"); ctx.reset()
-      if (!cc.v || !(cc.r > 5)) return
+      if (width <= 0 || height <= 0) return
+      var ctx = getContext("2d")
+      if (!ctx) return
+      ctx.reset()
+      if (!cc.v || !(cc.r > 5) || !(cc.grid.cols > 0)) return
       var a0 = 0.75 * Math.PI, sw = 1.5 * Math.PI
+      var ti = Math.max(1, cc.r - 4 * cc.u)
       for (var n = 0; n < cc.count; n++) {
         var cx = (n % cc.grid.cols + 0.5) * cc.cellW, cy = (Math.floor(n / cc.grid.cols) + 0.5) * cc.cellH
         ctx.lineWidth = Math.max(1.5, 2 * cc.u); ctx.strokeStyle = Hud.css(cc.v.line, 0.5)
@@ -35,7 +40,7 @@ Item {
         ctx.lineWidth = 1; ctx.strokeStyle = Hud.css(cc.v.ink, 0.5)
         for (var i = 0; i <= 4; i++) {
           var a = a0 + sw * i / 4
-          ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * (cc.r - 4 * cc.u), cy + Math.sin(a) * (cc.r - 4 * cc.u)); ctx.lineTo(cx + Math.cos(a) * (cc.r - 1), cy + Math.sin(a) * (cc.r - 1)); ctx.stroke()
+          ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * ti, cy + Math.sin(a) * ti); ctx.lineTo(cx + Math.cos(a) * (cc.r - 1), cy + Math.sin(a) * (cc.r - 1)); ctx.stroke()
         }
       }
     }
@@ -47,12 +52,14 @@ Item {
     Item {
       id: cell
       required property int index
+      visible: cc.r > 5 && cc.grid.cols > 0
       readonly property real busy: cc.values && cc.values[index] !== undefined ? cc.values[index] : 0
       readonly property bool hot: busy / 100 > cc.warn
-      x: (index % cc.grid.cols) * cc.cellW; y: Math.floor(index / cc.grid.cols) * cc.cellH
+      x: cc.grid.cols > 0 ? (index % cc.grid.cols) * cc.cellW : 0
+      y: cc.grid.cols > 0 ? Math.floor(index / cc.grid.cols) * cc.cellH : 0
       width: cc.cellW; height: cc.cellH
-      T { visible: cc.d >= 22 * cc.u; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height / 2 + cc.r * 0.3
-          text: Hud.num(cell.busy); sz: Math.max(8, cc.d / cc.u * 0.17); u: cc.u; mono: cc.v ? cc.v.mono : "monospace"
+      T { visible: cc.d >= 28 * cc.u; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height / 2 + cc.r * 0.3
+          text: Hud.num(cell.busy); sz: Math.max(8, cc.d / Math.max(0.1, cc.u) * 0.17); u: cc.u; mono: cc.v ? cc.v.mono : "monospace"
           c: cc.v ? (cell.hot ? cc.v.danger : cc.v.ink) : "#fff"; elide: Text.ElideNone }
       Item {
         x: parent.width / 2; y: parent.height / 2

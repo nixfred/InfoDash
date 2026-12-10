@@ -4,7 +4,7 @@
 // name is shown under that name.
 export type FleetRow = { name: string; dns: string; online?: boolean; self?: boolean };
 
-const is = <T extends FleetRow>(r: T, n: string) => r.name === n || r.dns === n;
+const is = <T extends FleetRow>(r: T, n: string) => n !== "" && (r.name === n || r.dns === n);
 
 // Without pins: this machine first, then the machines that are up, then the ones that are not, each group by name.
 // tailscale lists peers in an arbitrary order, so without this the eight shown could all be asleep.

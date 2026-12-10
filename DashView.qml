@@ -14,6 +14,8 @@ Item {
   id: view
   property var desk: null
   property bool interactive: true
+  property bool animationsActive: true
+  readonly property bool liveVisible: visible && animationsActive && (!Window.window || Window.window.visible)
   property string screenName: ""
   property int topInset: 0
   property int rightInset: 0
@@ -53,7 +55,8 @@ Item {
   readonly property real fontScale: desk ? desk.fontScale : 1.0
   readonly property real transparency: desk ? desk.transparency : Hud.DEFAULT_TRANSPARENCY
   readonly property real panelAlpha: Hud.panelFillAlpha(transparency)
-  readonly property real u: Math.max(0.8, Math.min(2.0, Math.min(width / 1900, height / 1100))) * fontScale
+  readonly property real baseU: Math.max(0.8, Math.min(2.0, Math.min(width / 1900, height / 1100)))
+  readonly property real u: baseU * fontScale
   // --- skin: shapes, type and gauge art only; colours below never change with the skin ----
   readonly property var skin: Skins.get(desk ? desk.skinId : Skins.DEFAULT)
   readonly property var _families: Qt.fontFamilies()
@@ -77,8 +80,9 @@ Item {
   readonly property color yellow: desk ? desk.yellow : "#fc4"
   readonly property color cyan: desk ? desk.cyan : "#4cf"
 
-  readonly property real pad: Math.round(24 * u)
-  readonly property real gap: Math.round(12 * u)
+  // Chrome spacing scales from screen-only baseU so raising fontScale expands text without crushing panel bodies.
+  readonly property real pad: Math.round(18 * baseU)
+  readonly property real gap: Math.round(10 * baseU)
 
   // --- actions -----------------------------------------------------------------
   function sh(cmd) { if (view.interactive) Quickshell.execDetached(cmd) }
@@ -154,7 +158,7 @@ Item {
     view.dragId = h.id
   }
   function updateDrag(pos) {
-    if (!view.dragging) return
+    if (!view.dragging || !(stage.cellW > 0 && stage.cellH > 0)) return
     var dx = pos.x - view._press.x, dy = pos.y - view._press.y
     var dxc = dx / stage.cellW, dyc = dy / stage.cellH
     var s = view._startCells, m = Layout.MINS[view.dragId], z = view.dragZone
@@ -176,10 +180,9 @@ Item {
   }
   function endDrag() {
     if (view.dragging && view.preview && view.desk) view.desk.commitLayout(view.screenName, view.preview)
-    view.preview = null
-    view.dragId = ""
+    view.cancelDrag()
   }
-  function cancelDrag() { view.preview = null; view.dragId = "" }
+  function cancelDrag() { view.preview = null; view.dragId = ""; view.dragZone = ""; view.dragBad = false; view._dragKey = "" }
 
   // Key events: instant CTRL on/off (pointer events only refresh it when the mouse moves) and
   // Esc to cancel a drag. The overlay's own key catcher forwards the same keys.
@@ -191,7 +194,8 @@ Item {
     Keys.onReleased: function(e) { view.keyRelease(e.key); e.accepted = false }
   }
   readonly property bool popupOpen: picker.open || hostMenuOpen
-  function resetTransient() { ctrlKey = false; ctrlHover = false; hostMenuOpen = false; picker.open = false }
+  function resetTransient() { cancelDrag(); ctrlKey = false; ctrlHover = false; hostMenuOpen = false; picker.open = false }
+  onVisibleChanged: if (!visible) resetTransient()
   function keyPress(k) { if (k === Qt.Key_Control) view.ctrlKey = true; else if (k === Qt.Key_Escape) { if (view.dragging) view.cancelDrag(); else if (view.hostMenuOpen) view.hostMenuOpen = false; else picker.open = false } }
   function keyRelease(k) { if (k === Qt.Key_Control) { view.ctrlKey = false; view.ctrlHover = false } }
 
@@ -203,50 +207,50 @@ Item {
     height: view.height - view.topInset - view.bottomInset - Math.round(6 * view.u) - view.pad
 
     // ---- header ----------------------------------------------------------------
-    readonly property real hH: Math.round(60 * view.u)
-    T { x: Math.round(8 * view.u); y: Math.round(4 * view.u); text: "INFODASH"; sz: 30; u: view.u; mono: view.mono; c: view.ink; font.letterSpacing: 9 * view.u; elide: Text.ElideNone }
+    readonly property real hH: Math.round(58 * view.baseU)
+    T { x: Math.round(8 * view.baseU); y: Math.round(4 * view.baseU); text: "INFODASH"; sz: 30; u: view.baseU; mono: view.mono; c: view.ink; font.letterSpacing: 9 * view.baseU; elide: Text.ElideNone }
     // brand line: "by @nixfred" + mark opens nixfred.com, the repo address opens the project page
     Item {
       id: brand
-      x: Math.round(10 * view.u); y: Math.round(43 * view.u)
-      width: byText.implicitWidth + markImg.width + repoText.implicitWidth + Math.round(30 * view.u)
-      height: Math.round(15 * view.u)
+      x: Math.round(10 * view.baseU); y: Math.round(41 * view.baseU)
+      width: byText.implicitWidth + markImg.width + repoText.implicitWidth + Math.round(30 * view.baseU)
+      height: Math.round(15 * view.baseU)
       Row {
-        spacing: Math.round(6 * view.u)
+        spacing: Math.round(6 * view.baseU)
         anchors.verticalCenter: parent.verticalCenter
         Item {
-          width: byText.implicitWidth + markImg.width + Math.round(5 * view.u); height: Math.round(15 * view.u)
-          T { id: byText; anchors.verticalCenter: parent.verticalCenter; text: "by @nixfred"; sz: 10; u: view.u; mono: view.mono; c: view.ink; font.underline: siteHit.containsMouse; font.letterSpacing: 1 * view.u }
+          width: byText.implicitWidth + markImg.width + Math.round(5 * view.baseU); height: Math.round(15 * view.baseU)
+          T { id: byText; anchors.verticalCenter: parent.verticalCenter; text: "by @nixfred"; sz: 10; u: view.baseU; mono: view.mono; c: view.ink; font.underline: siteHit.containsMouse; font.letterSpacing: 1 * view.baseU }
           Image {
             id: markImg
-            anchors.left: byText.right; anchors.leftMargin: Math.round(5 * view.u); anchors.verticalCenter: parent.verticalCenter
-            width: Math.round(15 * view.u); height: width
+            anchors.left: byText.right; anchors.leftMargin: Math.round(5 * view.baseU); anchors.verticalCenter: parent.verticalCenter
+            width: Math.round(15 * view.baseU); height: width
             source: Qt.resolvedUrl("assets/nixfred-mark.png"); sourceSize: Qt.size(64, 64)
             smooth: true; mipmap: true; asynchronous: true
           }
           MouseArea { id: siteHit; anchors.fill: parent; enabled: view.interactive; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (view.desk) view.desk.openLink("site") }
         }
         Item {
-          width: repoText.implicitWidth; height: Math.round(15 * view.u)
-          T { id: repoText; anchors.verticalCenter: parent.verticalCenter; text: "github.com/nixfred/InfoDash"; sz: 10; u: view.u; mono: view.mono; c: view.ink; font.underline: repoHit.containsMouse; font.letterSpacing: 0.5 * view.u }
+          width: repoText.implicitWidth; height: Math.round(15 * view.baseU)
+          T { id: repoText; anchors.verticalCenter: parent.verticalCenter; text: "github.com/nixfred/InfoDash"; sz: 10; u: view.baseU; mono: view.mono; c: view.ink; font.underline: repoHit.containsMouse; font.letterSpacing: 0.5 * view.baseU }
           MouseArea { id: repoHit; anchors.fill: parent; enabled: view.interactive; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (view.desk) view.desk.openLink("repo") }
         }
       }
     }
-    T { id: screenLabel; x: Math.round(300 * view.u); y: Math.round(24 * view.u); text: view.screenName; sz: 10; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u }
+    T { id: screenLabel; x: Math.round(300 * view.baseU); y: Math.round(22 * view.baseU); text: view.screenName; sz: 10; u: view.baseU; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.baseU }
     // skin switcher: quiet chip beside the monitor name, strip opens on click
     MouseArea { anchors.fill: parent; z: 90; visible: picker.open || view.hostMenuOpen; onClicked: { picker.open = false; view.hostMenuOpen = false } }
     SkinPicker {
       id: picker
       visible: view.interactive
-      x: screenLabel.x + screenLabel.implicitWidth + Math.round(18 * view.u); y: Math.round(20 * view.u); z: 100
+      x: screenLabel.x + screenLabel.implicitWidth + Math.round(18 * view.baseU); y: Math.round(18 * view.baseU); z: 100
       v: view
     }
     Column {
       anchors.right: parent.right
-      spacing: Math.round(2 * view.u)
-      T { anchors.right: parent.right; text: "HOST   " + String(view.s.host || "--").toUpperCase() + "     UPTIME   " + Hud.fmtUptime(view.s.uptimeSec); sz: 13; u: view.u; mono: view.mono; c: view.ink; font.letterSpacing: 2 * view.u; width: Math.max(0, stage.width - picker.x - picker.width - Math.round(24 * view.u)); horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft }
-      T { anchors.right: parent.right; text: view.desk && view.desk.error !== "" ? view.desk.error : (view.desk && view.desk.ready ? ((view.desk.nowMs - view.s.ts < 8000 ? "LIVE  " : "UPDATING  ") + new Date(view.s.ts).toLocaleTimeString(Qt.locale(), "HH:mm:ss")) : "COLLECTING..."); sz: 9.5; u: view.u; mono: view.mono; c: view.desk && view.desk.error !== "" ? view.danger : view.dim; width: Math.max(0, stage.width - Math.round(300 * view.u)); horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft }
+      spacing: Math.round(2 * view.baseU)
+      T { anchors.right: parent.right; text: "HOST   " + String(view.s.host || "--").toUpperCase() + "     UPTIME   " + Hud.fmtUptime(view.s.uptimeSec); sz: 13; u: view.baseU; mono: view.mono; c: view.ink; font.letterSpacing: 2 * view.baseU; width: Math.max(0, stage.width - picker.x - picker.width - Math.round(24 * view.baseU)); horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft }
+      T { anchors.right: parent.right; text: view.desk && view.desk.error !== "" ? view.desk.error : (view.desk && view.desk.ready ? ((view.desk.nowMs - view.s.ts < 8000 ? "LIVE  " : "UPDATING  ") + new Date(view.s.ts).toLocaleTimeString(Qt.locale(), "HH:mm:ss")) : "COLLECTING..."); sz: 9.5; u: view.baseU; mono: view.mono; c: view.desk && view.desk.error !== "" ? view.danger : view.dim; width: Math.max(0, stage.width - picker.x - picker.width - Math.round(24 * view.baseU)); horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft }
     }
 
     // ---- grid geometry: Layout.COLS x Layout.ROWS cells under the header ----------
@@ -269,7 +273,7 @@ Item {
       slot: "fleet"; animate: view.dragId !== slot; z: view.dragId === slot ? 50 : 1; opacity: view.dragId === slot ? 0.88 : 1
       x: view.rect(slot).x; y: view.rect(slot).y; width: view.rect(slot).w; height: view.rect(slot).h
       readonly property real rowH: Math.round(21 * view.u)
-      readonly property int fit: Math.max(0, Math.floor(bodyItem.height / rowH))
+      readonly property int fit: Math.max(0, Math.floor(bodyItem.height / rowH) - (view.tsDown ? 1 : 0))
       Column {
         width: parent.width
         Repeater {
@@ -277,11 +281,11 @@ Item {
           Item {
             width: parent.width; height: fleetPanel.rowH
             Rectangle { x: 0; anchors.verticalCenter: parent.verticalCenter; width: Math.round(8 * view.u); height: width; radius: width / 2; color: modelData.online ? view.ok : "transparent"; border.width: 1; border.color: modelData.online ? view.ok : view.dim }
-            T { x: Math.round(18 * view.u); anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.4; text: String(modelData.name).toUpperCase() + (modelData.self ? " *" : ""); sz: 11; u: view.u; mono: view.mono; c: modelData.online ? view.ink : view.dim }
-            T { anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: parent.width * 0.5; horizontalAlignment: Text.AlignRight; text: modelData.online ? modelData.os : "OFFLINE"; sz: 9.5; u: view.u; mono: view.mono; c: modelData.online ? view.dim : view.danger }
+            T { id: fleetOs; anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: Math.min(implicitWidth, parent.width * 0.45); horizontalAlignment: Text.AlignRight; text: modelData.online ? modelData.os : "OFFLINE"; sz: 9.5; u: view.u; mono: view.mono; c: modelData.online ? view.dim : view.danger }
+            T { anchors { left: parent.left; leftMargin: Math.round(18 * view.u); right: fleetOs.left; rightMargin: Math.round(6 * view.u); verticalCenter: parent.verticalCenter } text: String(modelData.name).toUpperCase() + (modelData.self ? " *" : ""); sz: 11; u: view.u; mono: view.mono; c: modelData.online ? view.ink : view.dim }
           }
         }
-        T { visible: view.fleet.length === 0 || view.tsDown; text: view.tsDown ? "tailscale " + view.tsState.toLowerCase() : "tailscale not answering"; sz: 10; u: view.u; mono: view.mono; c: view.tsState === "Stopped" || view.tsState === "NeedsLogin" ? view.danger : view.dim }
+        T { visible: view.fleet.length === 0 || view.tsDown; width: parent.width; text: view.tsDown ? "tailscale " + view.tsState.toLowerCase() : "tailscale not answering"; sz: 10; u: view.u; mono: view.mono; c: view.tsState === "Stopped" || view.tsState === "NeedsLogin" ? view.danger : view.dim }
       }
     }
 
@@ -328,7 +332,7 @@ Item {
               x: Math.round(3 * view.u); y: Math.round(7 * view.u); width: Math.round(8 * view.u); height: width; radius: width / 2
               color: rowItem.herdr ? view.statusColor(row.status) : "transparent"
               border.width: 1; border.color: rowItem.herdr ? view.statusColor(row.status) : view.dim
-              readonly property bool pulsing: rowItem.herdr && row.status === "working" && !view.aiStale && view.visible
+              readonly property bool pulsing: rowItem.herdr && row.status === "working" && !view.aiStale && view.liveVisible
               opacity: pulsing ? (dotBlink.dimmed ? 0.35 : 1.0) : 1.0
               Timer {
                 id: dotBlink
@@ -341,20 +345,20 @@ Item {
               }
             }
             // line 1: workspace (or folder) and, right, status and how long ago it was active
-            T { x: Math.round(18 * view.u); y: Math.round(2 * view.u); width: parent.width * 0.55
-                text: String(rowItem.herdr ? row.ws : row.project).toUpperCase(); sz: 11; u: view.u; mono: view.mono; c: view.ink; font.bold: true }
-            T { anchors.right: parent.right; y: Math.round(3 * view.u); width: parent.width * 0.42; horizontalAlignment: Text.AlignRight
+            T { id: aiStatusT; anchors.right: parent.right; y: Math.round(3 * view.u); width: Math.min(implicitWidth, parent.width * 0.45); horizontalAlignment: Text.AlignRight
                 text: rowItem.herdr ? ((view.aiStale ? "LAST SEEN  " : "") + String(row.status).toUpperCase() + (row.activeSec >= 0 ? "  \u00B7  " + Ai.ago(row.activeSec) : ""))
                                     : ("NOT IN HERDR  \u00B7  " + Ai.ago(row.ageSec))
                 sz: 9; u: view.u; mono: view.mono; c: rowItem.herdr ? view.statusColor(row.status) : view.dim; font.letterSpacing: 0.8 * view.u }
+            T { anchors { left: parent.left; leftMargin: Math.round(18 * view.u); right: aiStatusT.left; rightMargin: Math.round(6 * view.u) } y: Math.round(2 * view.u)
+                text: String(rowItem.herdr ? row.ws : row.project).toUpperCase(); sz: 11; u: view.u; mono: view.mono; c: view.ink; font.bold: true }
             // line 2: the session's own title
-            T { x: Math.round(18 * view.u); y: Math.round(18 * view.u); width: parent.width - Math.round(18 * view.u)
+            T { x: Math.round(18 * view.u); y: Math.round(18 * view.u); width: Math.max(0, parent.width - Math.round(18 * view.u))
                 text: rowItem.herdr ? row.title : (row.provider + "  pid " + row.pid); sz: 10; u: view.u; mono: view.mono; c: view.ink }
             // line 3: what the agent said last
-            T { x: Math.round(18 * view.u); y: Math.round(33 * view.u); width: parent.width - Math.round(18 * view.u)
+            T { x: Math.round(18 * view.u); y: Math.round(33 * view.u); width: Math.max(0, parent.width - Math.round(18 * view.u))
                 text: rowItem.herdr ? row.text : Ai.homeShort(row.cwd); sz: 9; u: view.u; mono: view.mono; c: view.dim }
             // line 4: agent, model, folder
-            T { x: Math.round(18 * view.u); y: Math.round(47 * view.u); width: parent.width - Math.round(18 * view.u)
+            T { x: Math.round(18 * view.u); y: Math.round(47 * view.u); width: Math.max(0, parent.width - Math.round(18 * view.u))
                 text: rowItem.herdr ? row.agent + (row.model !== "" ? "  \u00B7  " + row.model : "") + "  \u00B7  " + Ai.homeShort(row.cwd) : ""
                 sz: 8.5; u: view.u; mono: view.mono; c: view.ink }
             MouseArea {
@@ -363,7 +367,8 @@ Item {
               enabled: rowItem.herdr && view.interactive && !!view.desk && !view.aiStale
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
-              onClicked: view.desk.focusAiPane(row.paneId)
+              onPressed: function(m) { if (m.modifiers & Qt.ControlModifier) m.accepted = false }
+              onClicked: function(m) { if (!(m.modifiers & Qt.ControlModifier)) view.desk.focusAiPane(row.paneId) }
             }
           }
         }
@@ -389,7 +394,7 @@ Item {
         subColor: hasTemp && view.cpu.tempC > (view.cpu.tjmax || 100) * 0.9 ? view.danger : view.dim
       }
       Item {
-        x: cpuG.width + Math.round(10 * view.u); width: parent.width - x; height: parent.height
+        x: cpuG.width + Math.round(10 * view.u); width: Math.max(0, parent.width - x); height: parent.height
         T { id: cpuCount; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: (view.cpu.cores || "--") + " CORES \u00b7 " + (view.cpu.threads || "--") + " CPUS"; sz: 9; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1 * view.u }
         CoreCluster {
           v: view; width: parent.width
@@ -411,14 +416,24 @@ Item {
         value: view.mem.usedGB || 0; minV: 0; maxV: view.mem.totalGB || 1; warn: 0.9; decimals: 1; unit: "GB USED"; label: "MEMORY"
         sub: Hud.num(view.mem.usedPct) + "% of " + Hud.num(view.mem.totalGB) + " GB"
       }
-      Column {
-        x: memG.width + Math.round(10 * view.u); width: parent.width - x; spacing: Math.round(3 * view.u)
-        KV { v: view; width: parent.width; k: "avail"; val: Hud.num(view.mem.availGB, 1) + " GB" }
-        KV { v: view; width: parent.width; k: "swap"; val: Hud.num(view.mem.swapUsedGB, 1) + " / " + Hud.num(view.mem.swapTotalGB, 1) + " GB" }
-        KV { v: view; width: parent.width; visible: !!(view.mem.dimmC && view.mem.dimmC.length > 0); k: "dimm temp"; val: (view.mem.dimmC || []).join(" / ") + " C" }
-        Item { width: 1; height: Math.round(28 * view.u) }
-        T { text: "USED GB " + (view.hist.memGB.length * 2) + "S"; sz: 9; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1 * view.u }
-        Spark { v: view; width: parent.width; height: Math.round(34 * view.u); values: view.hist.memGB }
+      Item {
+        id: memRight
+        x: memG.width + Math.round(10 * view.u); width: Math.max(0, parent.width - x); height: parent.height
+        readonly property real sparkAvail: height - memKvs.height - Math.round(16 * view.u)
+        Column {
+          id: memKvs
+          width: parent.width; spacing: Math.round(3 * view.u)
+          KV { v: view; width: parent.width; k: "avail"; val: Hud.num(view.mem.availGB, 1) + " GB" }
+          KV { v: view; width: parent.width; k: "swap"; val: Hud.num(view.mem.swapUsedGB, 1) + " / " + Hud.num(view.mem.swapTotalGB, 1) + " GB" }
+          KV { v: view; width: parent.width; visible: !!(view.mem.dimmC && view.mem.dimmC.length > 0); k: "dimm temp"; val: (view.mem.dimmC || []).join(" / ") + " C" }
+        }
+        Column {
+          visible: memRight.sparkAvail >= Math.round(10 * view.u)
+          anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+          spacing: Math.round(2 * view.u)
+          T { width: parent.width; text: "USED GB " + (view.hist.memGB.length * 2) + "S"; sz: 9; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1 * view.u }
+          Spark { v: view; width: parent.width; height: Math.max(6, Math.min(Math.round(34 * view.u), memRight.sparkAvail)); values: view.hist.memGB }
+        }
       }
     }
 
@@ -438,15 +453,15 @@ Item {
             width: parent.width; height: gfx.rowH
             Rectangle { x: 0; y: Math.round(6 * view.u); width: Math.round(26 * view.u); height: width; color: "transparent"; border.width: 1; border.color: view.accent
               Rectangle { anchors.centerIn: parent; width: parent.width * 0.5; height: width; color: Hud.rgba(view.accent, 0.35) } }
-            T { x: Math.round(38 * view.u); y: Math.round(4 * view.u); width: parent.width * 0.62; text: modelData.name; sz: 12; u: view.u; mono: view.mono; c: view.ink }
-            T { anchors.right: parent.right; y: Math.round(5 * view.u); text: modelData.primary ? "PRIMARY" : "SECONDARY"; sz: 9; u: view.u; mono: view.mono; c: modelData.primary ? view.ok : view.accent; elide: Text.ElideNone }
-            T { x: Math.round(38 * view.u); y: Math.round(24 * view.u); width: parent.width - x
+            T { id: gfxRole; anchors.right: parent.right; y: Math.round(5 * view.u); width: Math.min(implicitWidth, parent.width * 0.35); horizontalAlignment: Text.AlignRight; text: modelData.primary ? "PRIMARY" : "SECONDARY"; sz: 9; u: view.u; mono: view.mono; c: modelData.primary ? view.ok : view.accent }
+            T { anchors { left: parent.left; leftMargin: Math.round(38 * view.u); right: gfxRole.left; rightMargin: Math.round(6 * view.u) } y: Math.round(4 * view.u); text: modelData.name; sz: 12; u: view.u; mono: view.mono; c: view.ink }
+            T { x: Math.round(38 * view.u); y: Math.round(24 * view.u); width: Math.max(0, parent.width - x)
                 text: modelData.note !== "" ? modelData.note : [
                   modelData.tempC !== null ? Hud.num(modelData.tempC) + "C" : "",
                   modelData.loadPct !== null ? Hud.num(modelData.loadPct) + "%" : "",
                   modelData.powerW !== null ? Hud.num(modelData.powerW) + " W" : "",
                   modelData.clockMHz !== null ? Hud.num(modelData.clockMHz) + " MHz" : "",
-                  modelData.vramTotalMB ? Hud.num(modelData.vramUsedMB / 1024, 1) + "/" + Hud.num(modelData.vramTotalMB / 1024, 1) + " GB" : ""
+                  modelData.vramTotalMB ? (modelData.vramUsedMB !== null && modelData.vramUsedMB !== undefined ? Hud.num(modelData.vramUsedMB / 1024, 1) : "--") + "/" + Hud.num(modelData.vramTotalMB / 1024, 1) + " GB" : ""
                 ].filter(function(x) { return x !== "" }).join("  ·  ")
                 sz: 10; u: view.u; mono: view.mono; c: view.dim }
           }
@@ -469,13 +484,23 @@ Item {
         value: view.stor.mounts.length ? view.stor.mounts[0].pct : 0; minV: 0; maxV: 100; warn: 0.9; unit: "% " + (view.stor.mounts.length ? view.stor.mounts[0].mount : "ROOT"); label: "STORAGE"
         sub: view.stor.mounts.length ? Hud.num(view.stor.mounts[0].usedGB) + " GB used" : ""
       }
-      Column {
-        x: stgG.width + Math.round(10 * view.u); width: parent.width - x; spacing: Math.round(3 * view.u)
-        Repeater { model: view.stor.nvme.slice(0, 2); KV { v: view; width: parent.width; k: modelData.name; val: Hud.num(modelData.tempC) + " C" } }
-        Repeater { model: view.stor.mounts.slice(0, 3); KV { v: view; width: parent.width; k: modelData.mount; val: modelData.pct + "% used"; vc: modelData.pct >= 90 ? view.danger : view.ink } }
-        Item { width: 1; height: Math.round(10 * view.u) }
-        T { text: "ROOT % " + (view.hist.rootPct.length * 2) + "S"; sz: 9; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1 * view.u }
-        Spark { v: view; width: parent.width; height: Math.round(30 * view.u); values: view.hist.rootPct; lo: 0; hi: 100 }
+      Item {
+        id: stgRight
+        x: stgG.width + Math.round(10 * view.u); width: Math.max(0, parent.width - x); height: parent.height
+        readonly property real sparkAvail: height - stgKvs.height - Math.round(16 * view.u)
+        Column {
+          id: stgKvs
+          width: parent.width; spacing: Math.round(3 * view.u)
+          Repeater { model: view.stor.nvme.slice(0, 2); KV { v: view; width: parent.width; k: modelData.name; val: Hud.num(modelData.tempC) + " C" } }
+          Repeater { model: view.stor.mounts.slice(0, 3); KV { v: view; width: parent.width; k: modelData.mount; val: modelData.pct + "% used"; vc: modelData.pct >= 90 ? view.danger : view.ink } }
+        }
+        Column {
+          visible: stgRight.sparkAvail >= Math.round(10 * view.u)
+          anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+          spacing: Math.round(2 * view.u)
+          T { width: parent.width; text: "ROOT % " + (view.hist.rootPct.length * 2) + "S"; sz: 9; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1 * view.u }
+          Spark { v: view; width: parent.width; height: Math.max(6, Math.min(Math.round(30 * view.u), stgRight.sparkAvail)); values: view.hist.rootPct; lo: 0; hi: 100 }
+        }
       }
     }
 
@@ -486,7 +511,7 @@ Item {
       tag: (view.audio.apps || 0) + " PLAYING · " + (view.audio.recorders || 0) + " RECORDING"
       slot: "pw"; animate: view.dragId !== slot; z: view.dragId === slot ? 50 : 1; opacity: view.dragId === slot ? 0.88 : 1
       x: view.rect(slot).x; y: view.rect(slot).y; width: view.rect(slot).w; height: view.rect(slot).h
-      readonly property real rowH: Math.round(17 * view.u)
+      readonly property real rowH: Math.round(18 * view.u)
       readonly property real footH: bodyItem.height > Math.round(120 * view.u) ? Math.round(52 * view.u) : 0
       readonly property int fit: Math.max(1, Math.floor((bodyItem.height - Math.round(24 * view.u) - Math.round(20 * view.u) - footH) / rowH))
       readonly property var cols: [0.07, 0.4, 0.09, 0.15, 0.05, 0.08, 0.16]
@@ -496,13 +521,13 @@ Item {
         width: parent.width; spacing: Math.round(14 * view.u)
         Column {
           width: (parent.width - parent.spacing) / 2
-          T { text: "SINKS  " + view.audio.sinks.length; sz: 10; u: view.u; mono: view.mono; c: view.ink; font.letterSpacing: 1.5 * view.u }
+          T { width: parent.width; text: "SINKS  " + view.audio.sinks.length; sz: 10; u: view.u; mono: view.mono; c: view.ink; font.letterSpacing: 1.5 * view.u }
           TableRow { v: view; width: parent.width; head: true; fr: pw.cols; cells: ["ID", "NODE", "BUS", "FMT", "CH", "RATE", "STATE"] }
           Repeater { model: view.audio.sinks.slice(0, pw.fit); TableRow { v: view; width: parent.width; fr: pw.cols; cells: pw.cells(modelData); colors: pw.colors(modelData) } }
         }
         Column {
           width: (parent.width - parent.spacing) / 2
-          T { text: "SOURCES  " + view.audio.sources.length + " + " + (view.audio.monitors || 0) + " MONITOR TAPS"; sz: 10; u: view.u; mono: view.mono; c: view.ink; font.letterSpacing: 1.5 * view.u }
+          T { width: parent.width; text: "SOURCES  " + view.audio.sources.length + " + " + (view.audio.monitors || 0) + " MONITOR TAPS"; sz: 10; u: view.u; mono: view.mono; c: view.ink; font.letterSpacing: 1.5 * view.u }
           TableRow { v: view; width: parent.width; head: true; fr: pw.cols; cells: ["ID", "NODE", "BUS", "FMT", "CH", "RATE", "STATE"] }
           Repeater { model: view.audio.sources.slice(0, pw.fit); TableRow { v: view; width: parent.width; fr: pw.cols; cells: pw.cells(modelData); colors: pw.colors(modelData) } }
         }
@@ -524,7 +549,7 @@ Item {
       v: view; title: "NETWORK // PCIE LINKS"
       slot: "np"; animate: view.dragId !== slot; z: view.dragId === slot ? 50 : 1; opacity: view.dragId === slot ? 0.88 : 1
       x: view.rect(slot).x; y: view.rect(slot).y; width: view.rect(slot).w; height: view.rect(slot).h
-      readonly property real rowH: Math.round(17 * view.u)
+      readonly property real rowH: Math.round(18 * view.u)
       readonly property real footH: bodyItem.height > Math.round(100 * view.u) ? Math.round(40 * view.u) : 0
       readonly property int fit: Math.max(1, Math.floor((bodyItem.height - Math.round(22 * view.u) - footH) / rowH))
       readonly property var netCols: [0.24, 0.1, 0.3, 0.18, 0.18]
@@ -557,14 +582,17 @@ Item {
             Repeater {
               model: view.pcie.slice(0, np.fit)
               Item {
+                id: pcieRow
                 width: parent.width; height: np.rowH
                 T { anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.5; text: modelData.name; sz: 10.5; u: view.u; mono: view.mono; c: view.ink }
                 T { anchors.verticalCenter: parent.verticalCenter; x: parent.width * 0.52; width: parent.width * 0.2; text: String(modelData.speed).replace(" GT/s", "GT"); sz: 10; u: view.u; mono: view.mono; c: view.dim }
                 Row {
-                  x: parent.width * 0.74; anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                  x: parent.width * 0.74; width: parent.width * 0.26; clip: true; anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                  readonly property int lanes: Math.min(16, Math.max(0, Number(modelData.maxWidth) || 0))
+                  readonly property real pipW: Math.max(1, Math.min(Math.round(3 * view.u), Math.floor((width - Math.max(0, lanes - 1)) / Math.max(1, lanes))))
                   Repeater {
-                    model: Math.min(16, modelData.maxWidth)
-                    Rectangle { width: Math.max(2, Math.round(3 * view.u)); height: Math.round(9 * view.u); color: index < modelData.width ? view.accent : Hud.rgba(view.line, 0.3) }
+                    model: parent.lanes
+                    Rectangle { width: parent.pipW; height: Math.round(9 * view.u); color: index < modelData.width ? view.accent : Hud.rgba(view.line, 0.3) }
                   }
                 }
               }
@@ -574,32 +602,39 @@ Item {
       }
     }
 
-    // ---- row 3: system ledger ----------------------------------------------------
+    // ---- row 3: system ledger (Law 17: all controls fit cleanly at every resolution & fontScale) ----
     HudPanel {
       id: ledger
       v: view; title: "SYSTEM LEDGER"
       slot: "ledger"; animate: view.dragId !== slot; z: view.dragId === slot ? 50 : 1; opacity: view.dragId === slot ? 0.88 : 1
       x: view.rect(slot).x; y: view.rect(slot).y; width: view.rect(slot).w; height: view.rect(slot).h
       readonly property real bw: bodyItem.width
+      readonly property real bh: bodyItem.height
+      readonly property bool compactH: bh < Math.round(70 * view.u)
+      readonly property real colGap: compactH ? Math.max(1, Math.round(2 * view.u)) : Math.round(4 * view.u)
+      readonly property real btnH: Math.max(16, Math.min(Math.round(24 * view.u), compactH ? Math.floor(bh - Math.round(22 * view.u)) : Math.round(24 * view.u)))
+      readonly property real stackBtnH: Math.max(16, Math.min(Math.round(24 * view.u), Math.floor((bh - Math.round(18 * view.u)) / 2)))
+      readonly property bool narrowPower: (bw * 0.245) < Math.round(290 * view.u)
       readonly property var profiles: ["power-saver", "balanced", "performance"]
 
       // THEME
       Column {
-        x: 0; width: ledger.bw * 0.130; spacing: Math.round(4 * view.u)
-        T { text: "THEME"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u }
-        T { width: parent.width; text: String(view.led.theme || "--").toUpperCase(); sz: 16; u: view.u; mono: view.mono; c: view.ink; font.letterSpacing: 2 * view.u }
-        HudButton { v: view; label: "BG SWITCHER"; onClicked: view.backgroundSwitchRequested() }
+        x: 0; width: ledger.bw * 0.130; spacing: ledger.colGap
+        T { width: parent.width; text: "THEME"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u }
+        T { visible: !ledger.compactH; width: parent.width; text: String(view.led.theme || "--").toUpperCase(); sz: 14; u: view.u; mono: view.mono; c: view.ink; font.letterSpacing: 1.5 * view.u }
+        HudButton { v: view; width: Math.min(implicitWidth, parent.width); height: ledger.btnH; label: ledger.compactH ? String(view.led.theme || "BG SWITCH").toUpperCase() : "BG SWITCHER"; onClicked: view.backgroundSwitchRequested() }
       }
       // TRANSPARENCY (real-time slider over wallpaper)
       Column {
-        x: ledger.bw * 0.145; width: ledger.bw * 0.155; spacing: Math.round(4 * view.u)
+        x: ledger.bw * 0.145; width: ledger.bw * 0.155; spacing: ledger.colGap
         Item {
-          width: parent.width; height: Math.round(14 * view.u)
-          T { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; text: "TRANSPARENCY"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u; elide: Text.ElideNone }
-          T { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: Math.round(view.transparency * 100) + "%"; sz: 10; u: view.u; mono: view.mono; c: view.accent; font.bold: true; elide: Text.ElideNone }
+          width: parent.width; height: Math.round(13 * view.u)
+          T { id: trPct; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: Math.round(view.transparency * 100) + "%"; sz: 10; u: view.u; mono: view.mono; c: view.accent; font.bold: true; elide: Text.ElideNone }
+          T { anchors { left: parent.left; right: trPct.left; rightMargin: Math.round(4 * view.u); verticalCenter: parent.verticalCenter } text: "TRANSPARENCY"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.2 * view.u }
         }
         HudSlider {
           width: parent.width
+          height: Math.max(14, Math.min(Math.round(24 * view.u), ledger.btnH))
           v: view
           value: view.transparency
           interactive: view.interactive
@@ -607,44 +642,79 @@ Item {
           onCommitted: function(val) { if (view.desk) view.desk.setTransparency(val, true) }
         }
         Item {
-          width: parent.width; height: Math.round(12 * view.u)
+          visible: ledger.bh >= Math.round(52 * view.u)
+          width: parent.width; height: Math.round(11 * view.u)
           T { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; text: "OPAQUE"; sz: 8.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1 * view.u; elide: Text.ElideNone }
           T { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "CLEAR"; sz: 8.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1 * view.u; elide: Text.ElideNone }
         }
       }
       // POWER PROFILE
       Column {
-        x: ledger.bw * 0.315; width: ledger.bw * 0.245; spacing: Math.round(4 * view.u)
-        T { text: "POWER PROFILE"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u }
+        x: ledger.bw * 0.315; width: ledger.bw * 0.245; spacing: ledger.colGap
+        T { width: parent.width; text: "POWER PROFILE" + (ledger.compactH && view.led.powerProfile ? " · " + String(view.led.powerProfile).toUpperCase() : ""); sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.2 * view.u }
         Row {
-          spacing: Math.round(4 * view.u)
-          Repeater { model: ledger.profiles; HudButton { v: view; label: String(modelData).toUpperCase(); active: view.led.powerProfile === modelData; sz: 9.5; onClicked: view.sh(["busctl", "set-property", "net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", "ActiveProfile", "s", modelData]) } }
+          width: parent.width; spacing: Math.max(2, Math.round(4 * view.u))
+          Repeater {
+            model: ledger.profiles
+            HudButton {
+              v: view; sz: 9.5
+              width: Math.max(0, (parent.width - 2 * parent.spacing) / 3)
+              height: ledger.btnH
+              label: ledger.narrowPower ? (modelData === "power-saver" ? "SAVER" : (modelData === "balanced" ? "BAL" : "PERF")) : String(modelData).toUpperCase()
+              active: view.led.powerProfile === modelData
+              onClicked: view.sh(["busctl", "set-property", "net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", "ActiveProfile", "s", modelData])
+            }
+          }
         }
-        T { text: "now " + (view.led.powerProfile || "--"); sz: 9; u: view.u; mono: view.mono; c: view.dim }
+        T { visible: !ledger.compactH; width: parent.width; text: "now " + (view.led.powerProfile || "--"); sz: 9; u: view.u; mono: view.mono; c: view.dim }
       }
       // UPDATES
       Column {
-        x: ledger.bw * 0.575; width: ledger.bw * 0.110; spacing: Math.round(4 * view.u)
-        T { text: "UPDATES"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u }
-        T { width: parent.width; text: view.led.updates === null || view.led.updates === undefined ? (view.led.updatesDone ? "--" : "checking...") : (view.led.updates + " pending"); sz: 13; u: view.u; mono: view.mono; c: view.led.updates > 0 ? view.accent : view.ink }
-        HudButton { v: view; label: "UPDATE"; onClicked: view.sh(["sh", "-c", "command -v omarchy-launch-floating-terminal-with-presentation >/dev/null && exec omarchy-launch-floating-terminal-with-presentation omarchy-update; exec xdg-terminal-exec omarchy-update"]) }
+        x: ledger.bw * 0.575; width: ledger.bw * 0.110; spacing: ledger.colGap
+        T { width: parent.width; text: "UPDATES"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u }
+        T { visible: !ledger.compactH; width: parent.width; text: view.led.updates === null || view.led.updates === undefined ? (view.led.updatesDone ? "--" : "checking...") : (view.led.updates + " pending"); sz: 13; u: view.u; mono: view.mono; c: view.led.updates > 0 ? view.accent : view.ink }
+        HudButton {
+          v: view; width: Math.min(implicitWidth, parent.width); height: ledger.btnH
+          label: ledger.compactH ? ("UPD " + (view.led.updates === null || view.led.updates === undefined ? (view.led.updatesDone ? "--" : "...") : view.led.updates)) : "UPDATE"
+          onClicked: view.sh(["sh", "-c", "command -v omarchy-launch-floating-terminal-with-presentation >/dev/null && exec omarchy-launch-floating-terminal-with-presentation omarchy-update; exec xdg-terminal-exec omarchy-update"])
+        }
       }
-      // TOGGLES
+      // TOGGLES (side-by-side when compact so DO NOT DISTURB is never clipped)
       Column {
-        x: ledger.bw * 0.700; width: ledger.bw * 0.130; spacing: Math.round(4 * view.u)
-        T { text: "TOGGLES"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u }
-        HudButton { v: view; label: "NIGHT LIGHT " + (view.led.nightlight === true ? "ON" : (view.led.nightlight === false ? "OFF" : "--")); active: view.led.nightlight === true; sz: 9.5; onClicked: view.sh(["omarchy-toggle-nightlight"]) }
-        HudButton { v: view; label: "DO NOT DISTURB"; sz: 9.5; onClicked: view.sh(["omarchy-toggle-notification-silencing"]) }
+        x: ledger.bw * 0.700; width: ledger.bw * 0.130; spacing: ledger.colGap
+        T { width: parent.width; text: "TOGGLES"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u }
+        Grid {
+          width: parent.width
+          columns: ledger.compactH ? 2 : 1
+          columnSpacing: Math.max(2, Math.round(4 * view.u))
+          rowSpacing: ledger.colGap
+          HudButton {
+            v: view; sz: 9.5
+            width: ledger.compactH ? Math.max(0, (parent.width - parent.columnSpacing) / 2) : Math.min(implicitWidth, parent.width)
+            height: ledger.compactH ? ledger.btnH : ledger.stackBtnH
+            label: ledger.compactH ? ("NL " + (view.led.nightlight === true ? "ON" : (view.led.nightlight === false ? "OFF" : "--"))) : ("NIGHT LIGHT " + (view.led.nightlight === true ? "ON" : (view.led.nightlight === false ? "OFF" : "--")))
+            active: view.led.nightlight === true
+            onClicked: view.sh(["omarchy-toggle-nightlight"])
+          }
+          HudButton {
+            v: view; sz: 9.5
+            width: ledger.compactH ? Math.max(0, (parent.width - parent.columnSpacing) / 2) : Math.min(implicitWidth, parent.width)
+            height: ledger.compactH ? ledger.btnH : ledger.stackBtnH
+            label: ledger.compactH ? "DND" : "DO NOT DISTURB"
+            onClicked: view.sh(["omarchy-toggle-notification-silencing"])
+          }
+        }
       }
       // WORKSPACES
       Column {
-        x: ledger.bw * 0.845; width: ledger.bw * 0.155; spacing: Math.round(4 * view.u)
-        T { text: "WORKSPACE JUMP"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u }
+        x: ledger.bw * 0.845; width: ledger.bw * 0.155; spacing: ledger.colGap
+        T { width: parent.width; text: "WORKSPACE JUMP"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.2 * view.u }
         Row {
-          spacing: Math.round(4 * view.u)
-          Repeater { model: 6; HudButton { v: view; width: Math.round(28 * view.u); label: String(index + 1); active: view.focusedWs === index + 1; sz: 10; onClicked: if (view.interactive) Hyprland.dispatch("hl.dsp.focus({ workspace = \"" + (index + 1) + "\" })") } }
+          width: parent.width; spacing: Math.max(2, Math.round(4 * view.u))
+          readonly property real wsBtnW: Math.max(12, Math.min(Math.round(28 * view.u), Math.floor((width - 5 * spacing) / 6)))
+          Repeater { model: 6; HudButton { v: view; width: parent.wsBtnW; height: ledger.btnH; label: String(index + 1); active: view.focusedWs === index + 1; sz: 10; onClicked: if (view.interactive) Hyprland.dispatch("hl.dsp.focus({ workspace = \"" + (index + 1) + "\" })") } }
         }
-        T { text: "SUPER+1..6"; sz: 9; u: view.u; mono: view.mono; c: view.dim }
+        T { visible: !ledger.compactH; width: parent.width; text: "SUPER+1..6"; sz: 9; u: view.u; mono: view.mono; c: view.dim }
       }
     }
 
@@ -662,7 +732,9 @@ Item {
       onHeightChanged: requestPaint()
       Connections { target: view; function onAccentChanged() { gridDots.requestPaint() } }
       onPaint: {
+        if (width <= 0 || height <= 0) return
         var ctx = getContext("2d")
+        if (!ctx) return
         ctx.clearRect(0, 0, width, height)
         ctx.fillStyle = Hud.css(view.accent, 0.38)
         var cw = stage.cellW, ch = stage.cellH, d = Math.max(2, Math.round(2 * view.u))
@@ -710,35 +782,48 @@ Item {
     }
 
     // host menu for the AI SESSIONS panel: this machine, then every tailnet host that is up
+    // List scrolls in place inside a bounded box (Law 17) when there are many tailnet peers.
     Rectangle {
       id: hostMenu
       visible: view.hostMenuOpen
       z: 100
       readonly property int cols: Math.max(1, Math.min(3, Math.ceil(view.fleetOthers.length / 8)))      // eight to a column, three columns at most
       readonly property real cellW: Math.round(190 * view.u)
+      readonly property real maxListH: Math.max(Math.round(80 * view.u), stage.height - Math.round(90 * view.u))
       x: Math.min(view.hostMenuX, Math.max(0, stage.width - width)); y: Math.min(view.hostMenuY, Math.max(0, stage.height - height))
-      width: cols * cellW + (cols - 1) * Math.round(4 * view.u) + Math.round(14 * view.u)
+      width: Math.min(stage.width, cols * cellW + (cols - 1) * Math.round(4 * view.u) + Math.round(14 * view.u))
       height: menuCol.height + Math.round(14 * view.u)
       color: Hud.rgba(view.bg, 0.95); border.width: 1; border.color: Hud.rgba(view.accent, 0.85)
       radius: view.skin.btn === "pill" || view.skin.btn === "round" ? Math.round(6 * view.u) : 0
+      MouseArea { anchors.fill: parent }
       Column {
         id: menuCol
         x: Math.round(7 * view.u); y: Math.round(7 * view.u); width: parent.width - Math.round(14 * view.u)
         spacing: Math.round(4 * view.u)
-        T { text: "SHOW AGENT SESSIONS OF"; sz: 8.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.4 * view.u }
+        T { width: parent.width; text: "SHOW AGENT SESSIONS OF"; sz: 8.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.4 * view.u }
         HudButton { v: view; sz: 9.5; width: parent.width; label: "THIS MACHINE"; active: view.aiHost === ""; onClicked: view.pickAiHost("") }
-        Grid {
-          columns: hostMenu.cols; columnSpacing: Math.round(4 * view.u); rowSpacing: Math.round(4 * view.u)
-          Repeater {
-            model: view.fleetOthers.length
-            delegate: HudButton {
-              required property int index
-              readonly property var host: view.fleetOthers[index] || ({ name: "", dns: "", online: false })
-              v: view; sz: 9.5; width: hostMenu.cellW
-              label: String(host.name).toUpperCase() + (host.online ? "" : "   OFFLINE")
-              active: view.aiHost !== "" && view.aiHost === (host.dns || host.name)
-              enabled: host.online && (host.dns || host.name) !== ""
-              onClicked: view.pickAiHost(host.dns || host.name)
+        Flickable {
+          width: parent.width
+          height: Math.min(hostGrid.implicitHeight, hostMenu.maxListH)
+          contentWidth: width
+          contentHeight: hostGrid.implicitHeight
+          clip: true
+          interactive: contentHeight > height
+          Grid {
+            id: hostGrid
+            width: parent.width
+            columns: hostMenu.cols; columnSpacing: Math.round(4 * view.u); rowSpacing: Math.round(4 * view.u)
+            Repeater {
+              model: view.fleetOthers.length
+              delegate: HudButton {
+                required property int index
+                readonly property var host: view.fleetOthers[index] || ({ name: "", dns: "", online: false })
+                v: view; sz: 9.5; width: hostMenu.cellW
+                label: String(host.name).toUpperCase() + (host.online ? "" : "   OFFLINE")
+                active: view.aiHost !== "" && view.aiHost === (host.dns || host.name)
+                enabled: host.online && (host.dns || host.name) !== ""
+                onClicked: view.pickAiHost(host.dns || host.name)
+              }
             }
           }
         }

@@ -23,6 +23,9 @@ Item {
   Behavior on shown { enabled: g.style === "needle"; SpringAnimation { spring: 2.4; damping: 0.2; epsilon: 0.002 } }
   onShownChanged: cv.requestPaint()
   onStyleChanged: cv.requestPaint()
+  onUChanged: cv.requestPaint()
+  onWarnChanged: cv.requestPaint()
+  onVChanged: cv.requestPaint()
   onWidthChanged: cv.requestPaint()
   onHeightChanged: cv.requestPaint()
   Connections { target: g.v; function onAccentChanged() { cv.requestPaint() } function onLineChanged() { cv.requestPaint() } function onDangerChanged() { cv.requestPaint() } function onInkChanged() { cv.requestPaint() } }
@@ -32,8 +35,13 @@ Item {
     id: cv
     width: Math.max(0, Math.min(g.width, g.height - g.labelH)); height: width
     anchors.horizontalCenter: parent.horizontalCenter
+    onWidthChanged: requestPaint()
+    onHeightChanged: requestPaint()
     onPaint: {
-      var ctx = getContext("2d"); ctx.reset()
+      if (width <= 0 || height <= 0) return
+      var ctx = getContext("2d")
+      if (!ctx) return
+      ctx.reset()
       if (!g.v) return
       var cx = width / 2, cy = height / 2, r = Math.min(cx, cy) - 12 * g.u
       if (!(r > 2)) return                                              // panel resized too small to draw a dial
@@ -44,6 +52,7 @@ Item {
       switch (g.style) {
       case "ring": {                                                    // LCARS: thick flat ring, rounded caps
         r = Math.min(cx, cy) - 8 * g.u
+        if (!(r > 2)) break
         ctx.lineWidth = 9 * g.u; ctx.lineCap = "round"
         ctx.strokeStyle = Hud.css(g.v.line, 0.25)
         ctx.beginPath(); ctx.arc(cx, cy, r, a0, a0 + sw); ctx.stroke()
@@ -56,17 +65,20 @@ Item {
         ctx.beginPath(); ctx.arc(cx, cy, r + 5 * g.u, 0, 2 * Math.PI); ctx.stroke()
         ctx.lineWidth = 1; ctx.strokeStyle = Hud.css(g.v.ink, 0.3)
         ctx.beginPath(); ctx.arc(cx, cy, r + 8 * g.u, 0, 2 * Math.PI); ctx.stroke()
-        ctx.lineWidth = 3 * g.u; ctx.strokeStyle = Hud.css(g.v.danger, 0.55)
-        ctx.beginPath(); ctx.arc(cx, cy, r - 2 * g.u, a0 + sw * g.warn, a0 + sw); ctx.stroke()
+        if (r > 2 * g.u) {
+          ctx.lineWidth = 3 * g.u; ctx.strokeStyle = Hud.css(g.v.danger, 0.55)
+          ctx.beginPath(); ctx.arc(cx, cy, r - 2 * g.u, a0 + sw * g.warn, a0 + sw); ctx.stroke()
+        }
         for (i = 0; i <= 40; i++) {
-          a = a0 + sw * i / 40; var big = i % 5 === 0, t1 = r - (big ? 9 : 5) * g.u
+          a = a0 + sw * i / 40; var big = i % 5 === 0, t1 = Math.max(1, r - (big ? 9 : 5) * g.u)
           ctx.strokeStyle = Hud.css(g.v.ink, big ? 0.85 : 0.45); ctx.lineWidth = big ? 1.6 : 1
           ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * t1, cy + Math.sin(a) * t1); ctx.lineTo(cx + Math.cos(a) * (r + 1 * g.u), cy + Math.sin(a) * (r + 1 * g.u)); ctx.stroke()
         }
         a = a0 + sw * Math.max(-0.05, Math.min(1.05, f))
         ctx.lineWidth = 2.6 * g.u; ctx.strokeStyle = lit; ctx.lineCap = "round"
-        ctx.beginPath(); ctx.moveTo(cx - Math.cos(a) * 7 * g.u, cy - Math.sin(a) * 7 * g.u); ctx.lineTo(cx + Math.cos(a) * (r - 4 * g.u), cy + Math.sin(a) * (r - 4 * g.u)); ctx.stroke()
-        ctx.fillStyle = Hud.css(g.v.ink, 0.85); ctx.beginPath(); ctx.arc(cx, cy, 4.5 * g.u, 0, 2 * Math.PI); ctx.fill()
+        var nTip = Math.max(1, r - 4 * g.u)
+        ctx.beginPath(); ctx.moveTo(cx - Math.cos(a) * Math.min(r, 7 * g.u), cy - Math.sin(a) * Math.min(r, 7 * g.u)); ctx.lineTo(cx + Math.cos(a) * nTip, cy + Math.sin(a) * nTip); ctx.stroke()
+        ctx.fillStyle = Hud.css(g.v.ink, 0.85); ctx.beginPath(); ctx.arc(cx, cy, Math.min(r, 4.5 * g.u), 0, 2 * Math.PI); ctx.fill()
         break }
       case "knob": {                                                    // rotary knob with a lit tick scale
         for (i = 0; i <= 24; i++) {
@@ -107,20 +119,27 @@ Item {
         ctx.beginPath(); ctx.arc(cx, cy, r, a0, a0 + sw); ctx.stroke()
         for (i = 0; i <= 27; i++) {
           a = a0 + sw * i / 27
+          var dt = Math.max(1, r - (i % 3 === 0 ? 6 : 3) * g.u)
           ctx.strokeStyle = Hud.css(g.v.ink, i % 3 === 0 ? 0.7 : 0.35)
-          ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * (r - (i % 3 === 0 ? 6 : 3) * g.u), cy + Math.sin(a) * (r - (i % 3 === 0 ? 6 : 3) * g.u)); ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); ctx.stroke()
+          ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * dt, cy + Math.sin(a) * dt); ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); ctx.stroke()
         }
         a = a0 + sw * f
-        ctx.lineWidth = 2 * g.u; ctx.strokeStyle = lit
-        ctx.beginPath(); ctx.arc(cx, cy, r - 9 * g.u, a0, a0 + sw * Math.max(0.0001, f)); ctx.stroke()
+        var dr = r - 9 * g.u
+        if (dr > 1) {
+          ctx.lineWidth = 2 * g.u; ctx.strokeStyle = lit
+          ctx.beginPath(); ctx.arc(cx, cy, dr, a0, a0 + sw * Math.max(0.0001, f)); ctx.stroke()
+        }
         ctx.lineWidth = 1; ctx.strokeStyle = Hud.css(g.v.accent, 0.8)
         if (ctx.setLineDash) ctx.setLineDash([4, 3])
         ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * (r + 6 * g.u), cy + Math.sin(a) * (r + 6 * g.u)); ctx.stroke()
         if (ctx.setLineDash) ctx.setLineDash([])
-        ctx.fillStyle = lit; ctx.beginPath(); ctx.arc(cx + Math.cos(a) * (r - 9 * g.u), cy + Math.sin(a) * (r - 9 * g.u), 3 * g.u, 0, 2 * Math.PI); ctx.fill()
+        if (dr > 1) {
+          ctx.fillStyle = lit; ctx.beginPath(); ctx.arc(cx + Math.cos(a) * dr, cy + Math.sin(a) * dr, 3 * g.u, 0, 2 * Math.PI); ctx.fill()
+        }
         break }
       case "ascii": {                                                   // Nostromo: a row of text-cell blocks
-        var cells = 20, bw = width * 0.86, cw = bw / cells, bh = Math.max(5, Math.round(8 * g.u)), bxs = (width - bw) / 2, bys = cy + r * 0.52
+        var cells = 20, bw = width * 0.86, cw = bw / cells, bh = Math.max(5, Math.round(8 * g.u)), bxs = (width - bw) / 2
+        var bys = Math.min(height - bh - 3, Math.max(cy + r * 0.52, cy + Math.round(27 * g.u)))
         for (i = 0; i < cells; i++) {
           var onc = (i + 0.5) / cells <= f
           ctx.fillStyle = onc ? ((i + 0.5) / cells > g.warn ? Hud.css(g.v.danger, 1) : Hud.css(g.v.accent, 1)) : Hud.css(g.v.ink, 0.18)
@@ -151,8 +170,10 @@ Item {
       }
     }
     T { anchors.centerIn: parent; anchors.verticalCenterOffset: -Math.round(4 * g.u)
+        width: Math.max(0, parent.width - Math.round(20 * g.u)); horizontalAlignment: Text.AlignHCenter
         text: g.known ? Hud.num(g.value, g.decimals) : "--"; sz: 24; u: g.u; mono: g.v ? g.v.mono : "monospace"; c: g.v ? g.v.ink : "#fff"; font.bold: true }
     T { anchors.horizontalCenter: parent.horizontalCenter; y: parent.height * 0.5 + Math.round(14 * g.u)
+        width: Math.max(0, parent.width - Math.round(24 * g.u)); horizontalAlignment: Text.AlignHCenter
         text: g.unit; sz: 9; u: g.u; mono: g.v ? g.v.mono : "monospace"; c: g.v ? g.v.dim : "#888"; font.letterSpacing: 1.2 * g.u }
   }
   T { anchors { top: cv.bottom; topMargin: Math.round(2 * g.u); horizontalCenter: parent.horizontalCenter }

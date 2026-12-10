@@ -20,7 +20,12 @@ Item {
   readonly property alias bodyItem: body
 
   readonly property string frameFile: v && v.skin ? v.skin.frame : "SkinStarTrek.qml"
-  function loadFrame() { frame.setSource(Qt.resolvedUrl(p.frameFile), { "panel": p }) }
+  property string _loadedFrame: ""
+  function loadFrame() {
+    if (p._loadedFrame === p.frameFile) return
+    p._loadedFrame = p.frameFile
+    frame.setSource(Qt.resolvedUrl(p.frameFile), { "panel": p })
+  }
   onFrameFileChanged: loadFrame()
   Component.onCompleted: loadFrame()
   Loader { id: frame; anchors.fill: parent }
@@ -37,7 +42,7 @@ Item {
     clip: true
     x: frame.item ? frame.item.bodyX : Math.round(10 * p.u)
     y: frame.item ? frame.item.bodyY : Math.round(30 * p.u)
-    width: frame.item ? frame.item.bodyW : p.width - 2 * x
-    height: frame.item ? frame.item.bodyH : p.height - y - Math.round(8 * p.u)
+    width: Math.max(0, frame.item ? frame.item.bodyW : p.width - 2 * x)
+    height: Math.max(0, frame.item ? frame.item.bodyH : p.height - y - Math.round(8 * p.u))
   }
 }
