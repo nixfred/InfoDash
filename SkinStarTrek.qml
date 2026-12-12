@@ -59,7 +59,7 @@ Item {
   // tag pill, right end of the top bar
   Rectangle {
     visible: f.pillW > 0
-    x: f.width - f.pillW; y: 0; width: f.pillW; height: f.tb; radius: f.tb / 2; color: f.c3
+    x: f.width - f.pillW; y: 0; width: f.pillW; height: f.tb; radius: f.tb / 2; color: panel && panel.tagAlert && f.v ? f.v.danger : f.c3
     Text { textFormat: Text.PlainText; id: tagText; anchors.centerIn: parent; text: panel ? panel.tag : ""; color: f.v ? f.v.bg : "#000"
            font.family: f.v ? f.v.mono : "sans-serif"; font.pixelSize: Math.max(8, Math.round(9.5 * f.u)); font.bold: true
            width: Math.max(0, parent.width - Math.round(16 * f.u)); horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight }

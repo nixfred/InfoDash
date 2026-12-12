@@ -107,14 +107,15 @@ const json = (s: string): any => { try { return JSON.parse(s); } catch { return 
 
 // A cached source: refresh() runs at most once per periodMs, never overlapping.
 // c.at is stamped in .finally() so a timed-out tool waits a full periodMs before respawning.
-function cached<T>(periodMs: number, initial: T, refresh: () => Promise<T>) {
-  const c = { value: initial, at: 0, busy: false };
+// Optional retryWhen/retryMs lets transient failures retry sooner without blocking normal caching.
+function cached<T>(periodMs: number, initial: T, refresh: () => Promise<T>, retryWhen?: (v: T) => boolean, retryMs = 60000) {
+  const c = { value: initial, at: 0, busy: false, nextMs: periodMs };
   return () => {
-    if (!c.busy && Date.now() - c.at >= periodMs) {
+    if (!c.busy && Date.now() - c.at >= c.nextMs) {
       c.busy = true;
       const pr = refresh()
-        .then((v) => { c.value = v; })
-        .catch(() => {})
+        .then((v) => { c.value = v; c.nextMs = retryWhen && retryWhen(v) ? retryMs : periodMs; })
+        .catch(() => { c.nextMs = retryWhen ? retryMs : periodMs; })
         .finally(() => { c.at = Date.now(); c.busy = false; pendingRefreshes.delete(pr); });
       pendingRefreshes.add(pr);
     }
@@ -230,16 +231,20 @@ function mem() {
 const storage = cached(10000, { mounts: [] as any[], nvme: [] as any[] }, async () => {
   // GNU df exits 1 if any single mountpoint fails stat() (e.g. Flatpak/gvfs/FUSE), while still printing all valid mounts.
   const out = (await runRaw(["df", "-lB1", "--output=source,fstype,size,used,avail,target"], 3000, [0, 1])) ?? "";
-  const seen = new Set<string>(), mounts: any[] = [];
+  const byDev = new Map<string, any>();
   for (const l of out.split("\n").slice(1)) {
     const f = l.trim().split(/\s+/);
-    if (f.length < 6 || !f[0].startsWith("/dev/") || /^(squashfs|vfat|iso9660)$/.test(f[1]) || seen.has(f[0])) continue;
+    if (f.length < 6 || !f[0].startsWith("/dev/") || /^(squashfs|vfat|iso9660)$/.test(f[1])) continue;
     const target = f.slice(5).join(" ");
     if (/^\/(boot|efi)/.test(target)) continue;
-    seen.add(f[0]);
     const size = Number(f[2]), used = Number(f[3]), avail = Number(f[4]);
-    if (size > 1e9 && used + avail > 0) mounts.push({ mount: target, usedGB: used / 1e9, totalGB: size / 1e9, pct: Math.round(100 * used / (used + avail)) });
+    if (!(size > 1e9 && used + avail > 0)) continue;
+    const row = { mount: target, usedGB: used / 1e9, totalGB: size / 1e9, pct: Math.round(100 * used / (used + avail)) };
+    const prev = byDev.get(f[0]);
+    // On Btrfs subvolumes sharing one block device, prefer "/" so root is never hidden behind /home or /var.
+    if (!prev || target === "/") byDev.set(f[0], row);
   }
+  const mounts = [...byDev.values()].sort((a, b) => (a.mount === "/" ? -1 : b.mount === "/" ? 1 : 0));
   const nvme = hwmons().filter((h) => h.name === "nvme").map((h) => ({ name: base(rl(`${h.dir}/device`)) || "nvme", tempC: milli(`${h.dir}/temp1_input`) }));
   return { mounts: mounts.slice(0, 4), nvme };
 });
@@ -331,13 +336,21 @@ const pcie = cached(60000, [] as any[], async () => {
   const root = `${SYS}/bus/pci/devices`;
   for (const d of ls(root)) {
     const p = `${root}/${d}`;
-    // Skip bridges and runtime-suspended devices BEFORE touching link attributes (current_link_* wakes D3cold devices).
-    if (rd(`${p}/class`).startsWith("0x06") || asleep(p)) continue;
+    // Skip bridges. For runtime-suspended devices, list them as asleep WITHOUT touching link attributes (current_link_* wakes D3cold).
+    const cls = rd(`${p}/class`);
+    if (cls.startsWith("0x06")) continue;
+    if (asleep(p)) {
+      const info = names.get(d);
+      if (info || cls.startsWith("0x03") || cls.startsWith("0x01")) {
+        out.push({ slot: d, name: info?.name || d, speed: "", width: 0, maxWidth: 0, note: "asleep" });
+      }
+      continue;
+    }
     const w = num(rd(`${p}/current_link_width`)), mx = num(rd(`${p}/max_link_width`));
     if (w === null || mx === null || w < 1 || mx > 32) continue;                 // skip integrated (width 0/255) links
-    out.push({ slot: d, name: names.get(d)?.name || d, speed: rd(`${p}/current_link_speed`).replace(/\s*PCIe/, ""), width: w, maxWidth: mx });
+    out.push({ slot: d, name: names.get(d)?.name || d, speed: rd(`${p}/current_link_speed`).replace(/\s*PCIe/, ""), width: w, maxWidth: mx, note: "" });
   }
-  return out.sort((a, b) => b.maxWidth - a.maxWidth).slice(0, 10);
+  return out.sort((a, b) => (a.note ? 1 : 0) - (b.note ? 1 : 0) || b.maxWidth - a.maxWidth).slice(0, 10);
 });
 
 // ---------------------------------------------------------------- usb
@@ -361,7 +374,8 @@ const usb = cached(8000, { controllers: [] as any[] }, async () => {
     ctl.push({ id: `XHC-${letter}`, pci, name: cname,
       bus, speed: speedClass(num(rd(`${root}/${r}/speed`)) ?? 0), devices });
   }
-  return { controllers: ctl.filter((c) => c.devices.length) };
+  const populated = ctl.filter((c) => c.devices.length);
+  return { controllers: populated.length ? populated : ctl };
 });
 
 // ---------------------------------------------------------------- audio (pactl)
@@ -396,6 +410,29 @@ const fleet = cached(15000, { rows: [] as any[], all: [] as any[], state: "" }, 
   return { rows: pickFleet(rows, FLEET, IGNORE), all: listFleet(rows, IGNORE), state };
 });
 
+// ---------------------------------------------------------------- battery
+function battery() {
+  const root = `${SYS}/class/power_supply`;
+  const bats = ls(root).filter((d) => /^BAT\d+$/i.test(d)).sort();
+  if (!bats.length) return null;
+  let pctSum = 0, pctCount = 0, wattsSum = 0, hasWatts = false, status = "";
+  for (const b of bats) {
+    const dir = `${root}/${b}`;
+    const cap = num(rd(`${dir}/capacity`));
+    if (cap !== null) { pctSum += cap; pctCount += 1; }
+    const st = rd(`${dir}/status`);
+    if (st && (!status || st === "Discharging" || st === "Charging")) status = st;
+    const pw = num(rd(`${dir}/power_now`));
+    if (pw !== null) { wattsSum += Math.abs(pw) / 1e6; hasWatts = true; }
+    else {
+      const cur = num(rd(`${dir}/current_now`)), volt = num(rd(`${dir}/voltage_now`));
+      if (cur !== null && volt !== null) { wattsSum += Math.abs(cur * volt) / 1e12; hasWatts = true; }
+    }
+  }
+  if (!pctCount) return null;
+  return { pct: Math.round(pctSum / pctCount), status: status || "Unknown", watts: hasWatts ? Math.round(wattsSum * 10) / 10 : null };
+}
+
 // ---------------------------------------------------------------- ledger
 const ledger = cached(5000, { theme: "", powerProfile: "", nightlight: null as boolean | null }, async () => {
   const [th, pp, nl] = await Promise.all([run(["omarchy-theme-current"], 2000), run(POWER_PROFILE_CMD, 2000), run(["omarchy-toggle-nightlight", "--status"], 2000)]);
@@ -419,20 +456,22 @@ const updates = cached(900000, { count: null as number | null, done: false }, as
       try { rmSync(dbDir, { recursive: true, force: true }); } catch {}
     }
   }
-});
+}, (v) => v.count === null, 60000);
 
 // ---------------------------------------------------------------- tick
-const hist = { memGB: [] as number[], rootPct: [] as number[] };
+const hist = { memGB: [] as number[], rootPct: [] as number[], cpuPct: [] as number[], netBps: [] as number[] };
 const push = (a: number[], v: number | null | undefined) => { if (v === null || v === undefined) return; a.push(Math.round(v * 10) / 10); if (a.length > HISTORY) a.shift(); };
 
 function snapshot() {
-  const c = cpu(), m = mem(), st = storage(), f = fleet(), up = updates();
+  const c = cpu(), m = mem(), st = storage(), n = net(), f = fleet(), up = updates();
   push(hist.memGB, m.usedGB);
   push(hist.rootPct, (st.mounts.find((x: any) => x.mount === "/") || st.mounts[0] || {}).pct);
+  push(hist.cpuPct, c.busyPct);
+  push(hist.netBps, Math.round(n.rxRate + n.txRate));
   return {
     v: 1, ts: Date.now(), host: hostname().split(".")[0], uptimeSec: Math.round(num(rd("/proc/uptime").split(" ")[0]) ?? 0),
-    cpu: c, mem: m, gpus: gpus(), storage: st, net: net(), pcie: pcie(), usb: usb(), audio: audio(), fleet: f.rows, fleetAll: f.all, tsState: f.state,
-    ledger: { ...ledger(), updates: up.count, updatesDone: up.done }, hist,
+    cpu: c, mem: m, gpus: gpus(), storage: st, net: n, pcie: pcie(), usb: usb(), audio: audio(), fleet: f.rows, fleetAll: f.all, tsState: f.state,
+    ledger: { ...ledger(), battery: battery(), updates: up.count, updatesDone: up.done }, hist,
   };
 }
 

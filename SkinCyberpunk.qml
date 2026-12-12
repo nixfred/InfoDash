@@ -85,7 +85,7 @@ Item {
   Text { textFormat: Text.PlainText;
     anchors.right: parent.right; anchors.rightMargin: f.cut2 + Math.round(12 * f.u); y: Math.round(5 * f.u)
     width: Math.max(0, f.width - (f.cut + Math.round(4 * f.u) + f.tabW) - f.cut2 - Math.round(24 * f.u)); horizontalAlignment: Text.AlignRight
-    text: panel ? panel.tag : ""; color: f.v ? f.v.dim : "#888"; elide: Text.ElideRight
+    text: panel ? panel.tag : ""; color: f.v ? (panel && panel.tagAlert ? f.v.danger : f.v.dim) : "#888"; elide: Text.ElideRight
     font.family: f.v ? f.v.mono : "monospace"; font.pixelSize: Math.max(8, Math.round(9.5 * f.u))
   }
   // corner ticks

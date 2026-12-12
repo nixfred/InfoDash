@@ -2,6 +2,27 @@
 
 All notable changes to InfoDash are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.3.0] - 2026-12-12
+
+### Added
+- **Clickable Fleet -> AI Host switching (`DashView.qml`):** Click any online Tailnet row in `FLEET // TAILNET` to switch the `AI SESSIONS` target host directly, with an active-target highlight and marker.
+- **Threshold alert chips across all 9 skins (`HudPanel.qml`, `Skin*.qml`, `DashView.qml`):** Panel tags tint `danger` when CPU temperature approaches `tjmax`, root storage reaches >=90%, or system updates are pending.
+- **CPU & Network sparklines (`collector.ts`, `DashView.qml`):** Added rolling `hist.cpuPct` and `hist.netBps` histories and compact `Spark` traces in the CPU and Network panels (auto-hidden when compact).
+- **Battery + AC wattage in System Ledger (`collector.ts`, `DashView.qml`):** Reads `/sys/class/power_supply/BAT*` (`capacity`, `status`, `power_now` / `current_now * voltage_now`) and displays charge/wattage beside the power profile readout on laptops (hidden on desktops, danger-tinted at <=15% discharging).
+- **Single shared collector for Desk + Overlay (`Infodash.qml`, `Overlay.qml`):** Exposes `dashModel` on the background service so the summonable overlay reuses the live collector instead of spawning a second `bun collector.ts` process, falling back automatically when the desk is hidden (`SUPER+I`).
+- **Active window title & per-monitor workspace indicator (`DashView.qml`):** Shows this screen's focused window title in the header status line and highlights/names this monitor's active workspace in `WORKSPACE JUMP`.
+- **Asleep PCIe links listed without waking (`collector.ts`, `DashView.qml`):** Runtime-suspended non-bridge PCIe devices (such as a sleeping discrete GPU) remain visible in `NETWORK // PCIE LINKS` as `ASLEEP` without reading `current_link_*`.
+
+### Performance
+- **Zero-repaint needle gauges (`Gauge.qml`):** Split the `needle` gauge style (Steampunk & Diesel) into a static dial `Canvas` plus a rotated needle `Item` (matching `Speedometer.qml`) and increased spring damping (`0.2` -> `0.55`), eliminating per-frame Canvas repaints during spring animation.
+
+### Fixed
+- **Per-scan AI generation guard & macOS base64 portability (`DashModel.qml`):** Replaced the reused `aiFetch` `Process` with a per-scan `Loader` capturing immutable `gen` and `host` per run, routed `aiWatchdog` through `_cancelScan()`, and probed `base64 -d` with automatic BSD/macOS `base64 -D` fallback.
+- **Btrfs root storage selection (`collector.ts`, `DashView.qml`):** Preferred `/` when deduplicating Btrfs subvolumes sharing one block device, sorted `/` to index 0 so gauge and sparkline always track the same mount, and labeled the sparkline with the actual mount when not `/`.
+- **Empty USB host controllers (`collector.ts`):** Kept empty controllers when a host has zero attached USB child devices so `UsbBay.qml` shows `devices 0` instead of `NO USB HOST CONTROLLERS`.
+- **Overflow & clipping guards (`DashView.qml`):** Allowed `fit: 0` on `aiPanel`, `gfx`, `pw`, and `np` to prevent half-clipped rows at minimum panel sizes + `fontScale: 1.5`, added `+N more` lines to `fleetPanel` and `gfx`, and anchored `screenLabel` dynamically past wide monospace headers.
+- **Slow collector restart recovery & update retry (`DashModel.qml`, `collector.ts`):** Re-edged `pause` in `collector.onExited` if a host-list restart took >2 s, retried failed `checkupdates` after 60 s (keeping `--` / `done: true`), and refreshed `Overlay.qml` wallpaper every 5 s while open.
+
 ## [0.2.9] - 2026-12-10
 
 ### Performance

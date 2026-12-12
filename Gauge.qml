@@ -20,8 +20,8 @@ Item {
   // dial art comes from the active skin: ring | arc | needle | knob | seg | fan | draft | ascii
   readonly property string style: v && v.skin ? v.skin.gauge : "arc"
   property real shown: frac            // the needle gets a spring so it overshoots like a real one
-  Behavior on shown { enabled: g.style === "needle"; SpringAnimation { spring: 2.4; damping: 0.2; epsilon: 0.002 } }
-  onShownChanged: cv.requestPaint()
+  Behavior on shown { enabled: g.style === "needle"; SpringAnimation { spring: 2.4; damping: 0.55; epsilon: 0.002 } }
+  onShownChanged: if (g.style !== "needle") cv.requestPaint()
   onStyleChanged: cv.requestPaint()
   onUChanged: cv.requestPaint()
   onWarnChanged: cv.requestPaint()
@@ -60,7 +60,7 @@ Item {
         ctx.beginPath(); ctx.arc(cx, cy, r, a0 + sw * g.warn, a0 + sw); ctx.stroke()
         if (f > 0.005) { ctx.strokeStyle = lit; ctx.beginPath(); ctx.arc(cx, cy, r, a0, a0 + sw * f); ctx.stroke() }
         break }
-      case "needle": {                                                  // analog dial with a swinging needle
+      case "needle": {                                                  // analog dial face (needle is a rotated Item below so spring animation costs zero repaints)
         ctx.lineWidth = 2 * g.u; ctx.strokeStyle = Hud.css(g.v.ink, 0.55)
         ctx.beginPath(); ctx.arc(cx, cy, r + 5 * g.u, 0, 2 * Math.PI); ctx.stroke()
         ctx.lineWidth = 1; ctx.strokeStyle = Hud.css(g.v.ink, 0.3)
@@ -74,11 +74,6 @@ Item {
           ctx.strokeStyle = Hud.css(g.v.ink, big ? 0.85 : 0.45); ctx.lineWidth = big ? 1.6 : 1
           ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * t1, cy + Math.sin(a) * t1); ctx.lineTo(cx + Math.cos(a) * (r + 1 * g.u), cy + Math.sin(a) * (r + 1 * g.u)); ctx.stroke()
         }
-        a = a0 + sw * Math.max(-0.05, Math.min(1.05, f))
-        ctx.lineWidth = 2.6 * g.u; ctx.strokeStyle = lit; ctx.lineCap = "round"
-        var nTip = Math.max(1, r - 4 * g.u)
-        ctx.beginPath(); ctx.moveTo(cx - Math.cos(a) * Math.min(r, 7 * g.u), cy - Math.sin(a) * Math.min(r, 7 * g.u)); ctx.lineTo(cx + Math.cos(a) * nTip, cy + Math.sin(a) * nTip); ctx.stroke()
-        ctx.fillStyle = Hud.css(g.v.ink, 0.85); ctx.beginPath(); ctx.arc(cx, cy, Math.min(r, 4.5 * g.u), 0, 2 * Math.PI); ctx.fill()
         break }
       case "knob": {                                                    // rotary knob with a lit tick scale
         for (i = 0; i <= 24; i++) {
@@ -168,6 +163,24 @@ Item {
         }
       }
       }
+    }
+    Item {
+      visible: g.style === "needle" && cv.width > 0
+      x: cv.width / 2; y: cv.height / 2
+      readonly property real r: Math.max(0, cv.width / 2 - 12 * g.u)
+      rotation: 135 + 270 * Math.max(-0.05, Math.min(1.05, g.shown))
+      Rectangle {
+        x: -Math.min(parent.r, 7 * g.u); y: -height / 2
+        width: Math.min(parent.r, 7 * g.u) + Math.max(1, parent.r - 4 * g.u)
+        height: Math.max(1.5, 2.6 * g.u); radius: height / 2; antialiasing: true
+        color: g.v ? (g.shown > g.warn ? g.v.danger : g.v.accent) : "#4cf"
+      }
+    }
+    Rectangle {
+      visible: g.style === "needle" && cv.width > 0
+      anchors.centerIn: parent
+      width: Math.min(cv.width / 2, 9 * g.u); height: width; radius: width / 2; antialiasing: true
+      color: g.v ? Hud.rgba(g.v.ink, 0.85) : "#fff"
     }
     T { anchors.centerIn: parent; anchors.verticalCenterOffset: -Math.round(4 * g.u)
         width: Math.max(0, parent.width - Math.round(20 * g.u)); horizontalAlignment: Text.AlignHCenter

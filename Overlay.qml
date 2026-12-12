@@ -17,14 +17,16 @@ Scope {
   // Injected by omarchy-shell when the paired service is loaded; avoids the IPC race/flash on open.
   property var service: null
 
-  // Its own model, collecting only while open; it seeds its first paint from the
-  // snapshot file the collector keeps (see DashModel), so it never opens blank.
-  DashModel { id: dash; active: root.opened && root.panelsVisible; intervalMs: 2000 }
+  // Reuse the service's live collector when the desk is active so Overlay never spawns a duplicate bun/nvidia-smi/checkupdates.
+  // When the desk is hidden (SUPER+I) or unloaded, fall back to our own model seeded from infodash-snap.json.
+  readonly property bool shareServiceDash: !!(root.service && root.service.dashModel && root.service.dashboardVisible)
+  DashModel { id: fallbackDash; active: root.opened && root.panelsVisible && !root.shareServiceDash; intervalMs: 2000 }
+  readonly property var dash: root.shareServiceDash ? root.service.dashModel : fallbackDash
   // a click on a session that jumped the user's focus to the herdr window: get out of its way
-  Connections { target: dash; function onFocusJumped() { root.close() } }
+  Connections { target: root.dash; function onFocusJumped() { root.close() } }
 
   property string background: ""
-  readonly property real scrimAlpha: root.panelsVisible ? Hud.backdropScrimAlpha(dash.transparency) : 0
+  readonly property real scrimAlpha: root.panelsVisible ? Hud.backdropScrimAlpha(root.dash.transparency) : 0
   readonly property bool videoBackground: root.isVideo(root.background)
   function isVideo(path) {
     if (typeof Util.isVideoPath === "function") return Util.isVideoPath(path)
@@ -35,6 +37,7 @@ Scope {
     command: ["readlink", "-f", Quickshell.env("HOME") + "/.local/state/omarchy/current/background"]
     stdout: StdioCollector { onStreamFinished: { var p = String(text || "").trim(); if (p !== "") root.background = p } }
   }
+  Timer { interval: 5000; running: root.opened; repeat: true; onTriggered: if (!backgroundLink.running) backgroundLink.running = true }
   // Panels on/off, shared with the service (SUPER+I). Read from service if injected, else fetched via IPC.
   property bool panelsVisible: true
   property int _panelsSeq: 0
@@ -110,7 +113,7 @@ Scope {
         id: keyCatcher
         anchors.fill: parent
         visible: root.opened
-        color: dash.themeBackground
+        color: root.dash.themeBackground
         WaveWallpaper {
           anchors.fill: parent
           visible: root.opened && !root.videoBackground
@@ -123,7 +126,7 @@ Scope {
         Rectangle {
           anchors.fill: parent
           visible: root.scrimAlpha > 0.001
-          color: dash.themeBackground
+          color: root.dash.themeBackground
           opacity: root.scrimAlpha
         }
         focus: root.opened
@@ -136,7 +139,7 @@ Scope {
           anchors.fill: parent
           visible: root.opened && root.panelsVisible
           animationsActive: root.opened && root.panelsVisible && panel.visible
-          desk: dash
+          desk: root.dash
           interactive: true
           screenName: String(modelData.name || "")
           onBackgroundSwitchRequested: { root.close(); Quickshell.execDetached(["omarchy-shell", "background", "selector"]) }

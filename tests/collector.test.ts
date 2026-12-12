@@ -141,7 +141,7 @@ test("no NVIDIA card: nvidia-smi is not even started. A sleeping AMD GPU's senso
   } finally { done(r); done(awake); done(intel); }
 });
 
-test("pcie skips runtime-suspended devices before touching link attributes and omits bridges", async () => {
+test("pcie lists runtime-suspended devices as asleep without reading link attributes and omits bridges", async () => {
   const r = rig();
   const mkPci = (slot: string, cls: string, status: string, w: string, mx: string, spd: string) => {
     r.file(`sys/bus/pci/devices/${slot}/class`, cls + "\n");
@@ -150,14 +150,33 @@ test("pcie skips runtime-suspended devices before touching link attributes and o
     r.file(`sys/bus/pci/devices/${slot}/max_link_width`, mx + "\n");
     r.file(`sys/bus/pci/devices/${slot}/current_link_speed`, spd + "\n");
   };
-  mkPci("0000:01:00.0", "0x030000", "suspended", "16", "16", "16.0 GT/s PCIe");   // sleeping dGPU: must be skipped
-  mkPci("0000:02:00.0", "0x010802", "active", "4", "4", "16.0 GT/s PCIe");        // awake NVMe: shown
+  mkPci("0000:01:00.0", "0x030000", "suspended", "16", "16", "16.0 GT/s PCIe");   // sleeping dGPU: listed as asleep, link attrs untouched
+  mkPci("0000:02:00.0", "0x010802", "active", "4", "4", "16.0 GT/s PCIe");        // awake NVMe: shown with link info
   mkPci("0000:00:01.0", "0x060400", "active", "16", "16", "16.0 GT/s PCIe");      // PCI bridge: skipped
-  r.stub("lspci", `printf '0000:02:00.0 "Non-Volatile memory controller" "Samsung Electronics Co Ltd" "NVMe SSD [990 PRO]"\\n'`);
+  r.stub("lspci", `printf '0000:01:00.0 "VGA compatible controller" "NVIDIA Corporation" "AD107M [GeForce RTX 4050]"\\n0000:02:00.0 "Non-Volatile memory controller" "Samsung Electronics Co Ltd" "NVMe SSD [990 PRO]"\\n'`);
   try {
     const j = await once(r);
-    expect(j.pcie).toEqual([{ slot: "0000:02:00.0", name: "990 PRO", speed: "16.0 GT/s", width: 4, maxWidth: 4 }]);
+    expect(j.pcie).toEqual([
+      { slot: "0000:02:00.0", name: "990 PRO", speed: "16.0 GT/s", width: 4, maxWidth: 4, note: "" },
+      { slot: "0000:01:00.0", name: "GeForce RTX 4050", speed: "", width: 0, maxWidth: 0, note: "asleep" },
+    ]);
   } finally { done(r); }
+});
+
+test("battery reads capacity, status, and wattage from power_supply and returns null on desktops", async () => {
+  const laptop = rig(), desktop = rig();
+  laptop.file("sys/class/power_supply/BAT0/capacity", "82\n");
+  laptop.file("sys/class/power_supply/BAT0/status", "Discharging\n");
+  laptop.file("sys/class/power_supply/BAT0/power_now", "14200000\n");
+  try {
+    const [lj, dj] = await Promise.all([once(laptop), once(desktop)]);
+    expect(lj.ledger.battery).toEqual({ pct: 82, status: "Discharging", watts: 14.2 });
+    expect(dj.ledger.battery).toBeNull();
+    expect(Array.isArray(lj.hist.cpuPct)).toBe(true);
+    expect(lj.hist.cpuPct.length).toBeGreaterThan(0);
+    expect(Array.isArray(lj.hist.netBps)).toBe(true);
+    expect(lj.hist.netBps.length).toBeGreaterThan(0);
+  } finally { done(laptop); done(desktop); }
 });
 
 test("usb resolves real PCI slot through usbN symlink and preserves AMD vendor name from lspci", async () => {
@@ -191,6 +210,33 @@ test("storage keeps valid mounts when df exits 1 due to an unreadable mountpoint
     const j = await once(r);
     expect(j.storage.mounts).toHaveLength(1);
     expect(j.storage.mounts[0]).toMatchObject({ mount: "/", pct: 20 });
+  } finally { done(r); }
+});
+
+test("storage prefers / over earlier btrfs subvolumes on the same device and places / first", async () => {
+  const r = rig();
+  r.stub("df", `printf 'Filesystem Type 1B-blocks Used Avail Mounted on\\n/dev/nvme1n1p1 ext4 1000000000000 700000000000 300000000000 /data\\n/dev/nvme0n1p2 btrfs 500000000000 150000000000 350000000000 /home\\n/dev/nvme0n1p2 btrfs 500000000000 150000000000 350000000000 /\\n'`);
+  try {
+    const j = await once(r);
+    expect(j.storage.mounts).toHaveLength(2);
+    expect(j.storage.mounts[0]).toMatchObject({ mount: "/", pct: 30 });
+    expect(j.storage.mounts[1]).toMatchObject({ mount: "/data", pct: 70 });
+    expect(j.hist.rootPct[j.hist.rootPct.length - 1]).toBe(30);
+  } finally { done(r); }
+});
+
+test("usb keeps host controllers when none have attached child devices", async () => {
+  const r = rig();
+  const realUsb = "devices/pci0000:00/0000:00:14.0/usb1";
+  r.file(`sys/${realUsb}/busnum`, "1\n");
+  r.file(`sys/${realUsb}/speed`, "5000\n");
+  r.file(`sys/${realUsb}/product`, "xHCI Host Controller\n");
+  mkdirSync(join(r.sys, "bus/usb/devices"), { recursive: true });
+  symlinkSync(join(r.sys, realUsb), join(r.sys, "bus/usb/devices/usb1"));
+  try {
+    const j = await once(r);
+    expect(j.usb.controllers).toHaveLength(1);
+    expect(j.usb.controllers[0]).toMatchObject({ id: "XHC-A", bus: 1, devices: [] });
   } finally { done(r); }
 });
 

@@ -73,7 +73,7 @@ Item {
   Text { textFormat: Text.PlainText;
     anchors.right: parent.right; anchors.rightMargin: Math.round(22 * f.u); y: Math.round(13 * f.u)
     width: Math.max(0, f.width - f.bannerW - Math.round(60 * f.u)); horizontalAlignment: Text.AlignRight
-    text: panel ? panel.tag : ""; color: f.v ? f.v.dim : "#888"; elide: Text.ElideRight; font.italic: true
+    text: panel ? panel.tag : ""; color: f.v ? (panel && panel.tagAlert ? f.v.danger : f.v.dim) : "#888"; elide: Text.ElideRight; font.italic: true
     font.family: f.v ? f.v.mono : "serif"; font.pixelSize: Math.max(8, Math.round(9.5 * f.u))
   }
 }

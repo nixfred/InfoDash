@@ -20,7 +20,7 @@ Item {
   property bool ready: false
   property string error: ""
   readonly property string collectorPath: decodeURIComponent(Qt.resolvedUrl("collector.ts").toString().replace(/^file:\/\//, ""))
-  readonly property string version: "0.2.9"
+  readonly property string version: "0.3.0"
 
   // --- layout store ------------------------------------------------------------
   // One file for every monitor: { "version": 1, "screens": { "DP-3": { panelId: {x,y,w,h} } } }.
@@ -130,7 +130,7 @@ Item {
   function setAiHost(h) {
     h = String(h || "").trim()
     if (!root.validHost(h)) return false
-    if (h === root.aiHost && (root.aiData !== null || aiFetch.running)) return true
+    if (h === root.aiHost && (root.aiData !== null || root._scanRunning)) return true
     root.aiHost = h; root.aiData = null; root.saveSettings({ aiHost: h })
     root.kickScan()
     return true
@@ -186,12 +186,12 @@ Item {
     onLoadFailed: root.aiData = Ai.scanResult(root.aiData, root.aiHost, "", root.snippetStrip, Date.now(), "failed to read scan.sh")
   }
   property string _runHost: ""               // the host the scan in flight was started for
-  property int _scanSeq: 0                   // bumped on start and deliberate cancel; guards stale stdout/stderr callbacks
-  property int _runSeq: 0
+  property int _scanSeq: 0                   // bumped on start and cancel; each scan captures its own gen
   property string _scanOut: ""
   property string _scanErr: ""
   property bool _scanOutDone: false
   property bool _scanErrDone: false
+  readonly property bool _scanRunning: aiFetchLoader.item ? aiFetchLoader.item.running : false
   readonly property var _sshBase: ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4",
                                    "-o", "ServerAliveInterval=3", "-o", "ServerAliveCountMax=2",
                                    "-o", "ControlMaster=auto", "-o", "ControlPersist=90",
@@ -210,29 +210,32 @@ Item {
     running: root.active && root.settingsReady && root._script !== ""
     onTriggered: root.startScan()
   }
-  Timer { id: aiWatchdog; interval: 20000; running: aiFetch.running; onTriggered: aiFetch.running = false }
+  Timer { id: aiWatchdog; interval: 20000; running: root._scanRunning; onTriggered: root._cancelScan() }
   Timer { id: aiKick; interval: 300; onTriggered: root.startScan() }
-  function startScan() {
-    if (!root.active || aiFetch.running || !root.settingsReady || root._script === "") return
+  function _cancelScan() {
     root._scanSeq += 1
-    root._runSeq = root._scanSeq
+    aiFetchLoader.active = false
+  }
+  function startScan() {
+    if (!root.active || root._scanRunning || !root.settingsReady || root._script === "") return
+    aiFetchLoader.active = false
+    root._scanSeq += 1
     root._runHost = root.aiHost
     root._scanOut = ""
     root._scanErr = ""
     root._scanOutDone = false
     root._scanErrDone = false
-    aiFetch.running = true
+    aiFetchLoader.active = true
   }
-  // a host change: cancel the scan in flight (bump _scanSeq so its closing streams are ignored), then scan the new host
+  // a host change: cancel the scan in flight (bump _scanSeq and tear down its Process), then scan the new host
   function kickScan() {
-    root._scanSeq += 1
-    aiFetch.running = false
+    root._cancelScan()
     aiKick.stop()
     if (root.active && root.settingsReady && root._script !== "") aiKick.restart()
   }
-  function _finishScan() {
-    if (root._runSeq !== root._scanSeq || !root._scanOutDone || !root._scanErrDone || root._runHost !== root.aiHost) return
-    root.aiData = Ai.scanResult(root.aiData, root._runHost, root._scanOut, root.snippetStrip, Date.now(), root._scanErr)
+  function _finishScan(gen, host) {
+    if (gen !== root._scanSeq || !root._scanOutDone || !root._scanErrDone || host !== root.aiHost) return
+    root.aiData = Ai.scanResult(root.aiData, host, root._scanOut, root.snippetStrip, Date.now(), root._scanErr)
   }
   function _b64(str) {
     var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -245,26 +248,36 @@ Item {
     }
     return out
   }
-  Process {
-    id: aiFetch
-    readonly property string b64: root._b64(root._script)
-    command: ["sh", "-c", root._wrap, "sh"].concat(root._runHost === ""
-      ? ["sh", "-c", root._script]
-      : root._sshBase.concat(["--", root._runHost, "echo " + b64 + " | base64 -d | sh"]))
-    stdout: StdioCollector {
-      onStreamFinished: {
-        if (root._runSeq !== root._scanSeq || root._runHost !== root.aiHost) return
-        root._scanOut = String(text)
-        root._scanOutDone = true
-        root._finishScan()
-      }
-    }
-    stderr: StdioCollector {
-      onStreamFinished: {
-        if (root._runSeq !== root._scanSeq || root._runHost !== root.aiHost) return
-        root._scanErr = String(text).trim().split("\n").pop() || ""
-        root._scanErrDone = true
-        root._finishScan()
+  readonly property string _scriptB64: root._b64(root._script)
+  Loader {
+    id: aiFetchLoader
+    active: false
+    sourceComponent: Component {
+      Process {
+        id: scanProc
+        readonly property int gen: root._scanSeq
+        readonly property string host: root._runHost
+        // Portable GNU (-d) and BSD/macOS (-D) base64 decode without consuming stdin on probe.
+        command: ["sh", "-c", root._wrap, "sh"].concat(host === ""
+          ? ["sh", "-c", root._script]
+          : root._sshBase.concat(["--", host, "if base64 -d </dev/null >/dev/null 2>&1; then echo " + root._scriptB64 + " | base64 -d; else echo " + root._scriptB64 + " | base64 -D; fi | sh"]))
+        running: true
+        stdout: StdioCollector {
+          onStreamFinished: {
+            if (scanProc.gen !== root._scanSeq || scanProc.host !== root.aiHost) return
+            root._scanOut = String(text)
+            root._scanOutDone = true
+            root._finishScan(scanProc.gen, scanProc.host)
+          }
+        }
+        stderr: StdioCollector {
+          onStreamFinished: {
+            if (scanProc.gen !== root._scanSeq || scanProc.host !== root.aiHost) return
+            root._scanErr = String(text).trim().split("\n").pop() || ""
+            root._scanErrDone = true
+            root._finishScan(scanProc.gen, scanProc.host)
+          }
+        }
       }
     }
   }
@@ -385,7 +398,11 @@ Item {
       root._rehost = false
       root._expectExit = false
       if (expected) {
-        if (rehosting) { rehost.stop(); Qt.callLater(function() { root.pause = false }) }
+        if (rehosting || (root.active && root.settingsReady && !root.pause)) {
+          rehost.stop()
+          root.pause = true
+          Qt.callLater(function() { root.pause = false })
+        }
         return
       }
       root.error = "collector exited (" + code + "), retrying"

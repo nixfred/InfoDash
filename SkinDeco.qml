@@ -80,7 +80,7 @@ Item {
     visible: !f.compact
     anchors.horizontalCenter: parent.horizontalCenter; y: f.height - Math.round(21 * f.u)
     width: Math.max(0, Math.min(implicitWidth, f.width - Math.round(120 * f.u)))
-    text: panel ? panel.tag : ""; color: f.v ? f.v.dim : "#888"; elide: Text.ElideRight
+    text: panel ? panel.tag : ""; color: f.v ? (panel && panel.tagAlert ? f.v.danger : f.v.dim) : "#888"; elide: Text.ElideRight
     font.family: f.v ? f.v.mono : "sans-serif"; font.pixelSize: Math.max(8, Math.round(9 * f.u)); font.letterSpacing: 2 * f.u
   }
 }

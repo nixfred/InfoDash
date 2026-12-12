@@ -49,12 +49,22 @@ test("click-to-jump runs through the wrappers and splitter that are tested in Ai
   expect(model).not.toContain('split("##PS")');
 });
 
-test("every skin panel frame uses live panelAlpha instead of a fixed opaque fill", () => {
+test("every skin panel frame uses live panelAlpha and supports tagAlert danger tinting", () => {
   const skins = qmlFiles.filter((f) => /^Skin(?!Picker|Rivet)/.test(f));
   expect(skins.length).toBe(9);
   for (const s of skins) {
-    expect(read(s)).toContain("panelAlpha");
+    const src = read(s);
+    expect(src).toContain("panelAlpha");
+    expect(src).toContain("tagAlert");
   }
+});
+
+test("Overlay shares service dashModel when desk is active and falls back cleanly", () => {
+  expect(read("Infodash.qml")).toContain("readonly property alias dashModel: dash");
+  const ov = read("Overlay.qml");
+  expect(ov).toContain("shareServiceDash");
+  expect(ov).toContain("root.service.dashModel");
+  expect(read("DashView.qml")).toContain("view.desk.setAiHost(fleetRow.targetHost)");
 });
 
 test("real-time transparency slider lives in the bottom System Ledger and wires to DashModel", () => {
@@ -113,6 +123,16 @@ test("hypr/show-desktop.lua declares local active before clear_state and never f
   expect(lua).not.toContain('dir = "/tmp"');
   expect(lua).not.toContain('type(w.monitor) == "table"');
   expect(lua).not.toContain('type(ws.monitor) == "table"');
+});
+
+test("Gauge needle rotates an Item instead of repainting Canvas on spring frames, and Overlay refreshes wallpaper", () => {
+  const gauge = read("Gauge.qml");
+  expect(gauge).toContain('onShownChanged: if (g.style !== "needle") cv.requestPaint()');
+  expect(gauge).toContain("rotation: 135 + 270 *");
+  const model = read("DashModel.qml");
+  expect(model).toContain("id: aiFetchLoader");
+  expect(model).toContain("base64 -D");
+  expect(read("Overlay.qml")).toContain("running: root.opened; repeat: true");
 });
 
 test("public repo privacy guard: no personal emails, tailnet domains, or hardcoded user paths in tracked code/docs", () => {

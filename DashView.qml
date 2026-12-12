@@ -48,7 +48,7 @@ Item {
   readonly property real aiStaleSec: aiStale && desk ? Math.max(0, Math.round((desk.nowMs - aiData.okTs) / 1000)) : 0
   function statusColor(st) { return st === "working" ? accent : (st === "blocked" ? danger : (st === "done" ? ok : dim)) }
   readonly property var led: s.ledger || ({})
-  readonly property var hist: s.hist || ({ memGB: [], rootPct: [] })
+  readonly property var hist: s.hist || ({ memGB: [], rootPct: [], cpuPct: [], netBps: [] })
 
   // --- palette, all from the active Omarchy theme -----------------------------
   // HUD unit: screen-derived, times InfoDash's own text size setting (not the system font size)
@@ -86,7 +86,24 @@ Item {
 
   // --- actions -----------------------------------------------------------------
   function sh(cmd) { if (view.interactive) Quickshell.execDetached(cmd) }
-  readonly property int focusedWs: Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 0
+  // Per-monitor Hyprland lookup: active workspace + active window title for THIS screen.
+  readonly property var thisMonitor: {
+    var mons = Hyprland.monitors ? Hyprland.monitors.values : null
+    if (mons && view.screenName !== "") {
+      for (var i = 0; i < mons.length; i++) {
+        if (mons[i] && mons[i].name === view.screenName) return mons[i]
+      }
+    }
+    return null
+  }
+  readonly property int focusedWs: thisMonitor && thisMonitor.activeWorkspace ? thisMonitor.activeWorkspace.id : (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 0)
+  readonly property string focusedWsName: thisMonitor && thisMonitor.activeWorkspace ? String(thisMonitor.activeWorkspace.name || thisMonitor.activeWorkspace.id) : (Hyprland.focusedWorkspace ? String(Hyprland.focusedWorkspace.name || Hyprland.focusedWorkspace.id) : "")
+  readonly property string activeWinTitle: {
+    var t = Hyprland.activeToplevel
+    if (!t || !t.title) return ""
+    if (view.screenName !== "" && t.monitor && t.monitor.name && t.monitor.name !== view.screenName) return ""
+    return String(t.title).trim()
+  }
 
   // --- layout state: the saved layout, or a live preview while a panel is dragged ----
   readonly property var committed: desk ? desk.layoutFor(screenName) : Layout.defaults()
@@ -208,7 +225,7 @@ Item {
 
     // ---- header ----------------------------------------------------------------
     readonly property real hH: Math.round(58 * view.baseU)
-    T { x: Math.round(8 * view.baseU); y: Math.round(4 * view.baseU); text: "INFODASH"; sz: 30; u: view.baseU; mono: view.mono; c: view.ink; font.letterSpacing: 9 * view.baseU; elide: Text.ElideNone }
+    T { id: titleText; x: Math.round(8 * view.baseU); y: Math.round(4 * view.baseU); text: "INFODASH"; sz: 30; u: view.baseU; mono: view.mono; c: view.ink; font.letterSpacing: 9 * view.baseU; elide: Text.ElideNone }
     // brand line: "by @nixfred" + mark opens nixfred.com, the repo address opens the project page
     Item {
       id: brand
@@ -237,7 +254,7 @@ Item {
         }
       }
     }
-    T { id: screenLabel; x: Math.round(300 * view.baseU); y: Math.round(22 * view.baseU); text: view.screenName; sz: 10; u: view.baseU; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.baseU }
+    T { id: screenLabel; x: Math.max(Math.round(300 * view.baseU), Math.max(titleText.x + titleText.implicitWidth, brand.x + brand.width) + Math.round(18 * view.baseU)); y: Math.round(22 * view.baseU); text: view.screenName; sz: 10; u: view.baseU; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.baseU }
     // skin switcher: quiet chip beside the monitor name, strip opens on click
     MouseArea { anchors.fill: parent; z: 90; visible: picker.open || view.hostMenuOpen; onClicked: { picker.open = false; view.hostMenuOpen = false } }
     SkinPicker {
@@ -250,7 +267,7 @@ Item {
       anchors.right: parent.right
       spacing: Math.round(2 * view.baseU)
       T { anchors.right: parent.right; text: "HOST   " + String(view.s.host || "--").toUpperCase() + "     UPTIME   " + Hud.fmtUptime(view.s.uptimeSec); sz: 13; u: view.baseU; mono: view.mono; c: view.ink; font.letterSpacing: 2 * view.baseU; width: Math.max(0, stage.width - picker.x - picker.width - Math.round(24 * view.baseU)); horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft }
-      T { anchors.right: parent.right; text: view.desk && view.desk.error !== "" ? view.desk.error : (view.desk && view.desk.ready ? ((view.desk.nowMs - view.s.ts < 8000 ? "LIVE  " : "UPDATING  ") + new Date(view.s.ts).toLocaleTimeString(Qt.locale(), "HH:mm:ss")) : "COLLECTING..."); sz: 9.5; u: view.baseU; mono: view.mono; c: view.desk && view.desk.error !== "" ? view.danger : view.dim; width: Math.max(0, stage.width - picker.x - picker.width - Math.round(24 * view.baseU)); horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft }
+      T { anchors.right: parent.right; text: (view.activeWinTitle !== "" ? view.activeWinTitle + "   ·   " : "") + (view.desk && view.desk.error !== "" ? view.desk.error : (view.desk && view.desk.ready ? ((view.desk.nowMs - view.s.ts < 8000 ? "LIVE  " : "UPDATING  ") + new Date(view.s.ts).toLocaleTimeString(Qt.locale(), "HH:mm:ss")) : "COLLECTING...")); sz: 9.5; u: view.baseU; mono: view.mono; c: view.desk && view.desk.error !== "" ? view.danger : view.dim; width: Math.max(0, stage.width - picker.x - picker.width - Math.round(24 * view.baseU)); horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft }
     }
 
     // ---- grid geometry: Layout.COLS x Layout.ROWS cells under the header ----------
@@ -273,18 +290,37 @@ Item {
       slot: "fleet"; animate: view.dragId !== slot; z: view.dragId === slot ? 50 : 1; opacity: view.dragId === slot ? 0.88 : 1
       x: view.rect(slot).x; y: view.rect(slot).y; width: view.rect(slot).w; height: view.rect(slot).h
       readonly property real rowH: Math.round(21 * view.u)
-      readonly property int fit: Math.max(0, Math.floor(bodyItem.height / rowH) - (view.tsDown ? 1 : 0))
+      readonly property int rawFit: Math.max(0, Math.floor(bodyItem.height / rowH) - (view.tsDown ? 1 : 0))
+      readonly property int fit: view.fleet.length > rawFit ? Math.max(0, rawFit - 1) : rawFit
       Column {
         width: parent.width
         Repeater {
           model: view.fleet.slice(0, fleetPanel.fit)
           Item {
+            id: fleetRow
             width: parent.width; height: fleetPanel.rowH
+            readonly property string targetHost: modelData.self ? "" : (modelData.dns || modelData.name)
+            readonly property bool isAiTarget: targetHost === view.aiHost
+            Rectangle {
+              anchors.fill: parent; radius: Math.round(2 * view.u)
+              visible: fleetRow.isAiTarget || fleetHit.containsMouse
+              color: Hud.rgba(view.accent, fleetRow.isAiTarget ? 0.14 : 0.08)
+            }
             Rectangle { x: 0; anchors.verticalCenter: parent.verticalCenter; width: Math.round(8 * view.u); height: width; radius: width / 2; color: modelData.online ? view.ok : "transparent"; border.width: 1; border.color: modelData.online ? view.ok : view.dim }
             T { id: fleetOs; anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: Math.min(implicitWidth, parent.width * 0.45); horizontalAlignment: Text.AlignRight; text: modelData.online ? modelData.os : "OFFLINE"; sz: 9.5; u: view.u; mono: view.mono; c: modelData.online ? view.dim : view.danger }
-            T { anchors { left: parent.left; leftMargin: Math.round(18 * view.u); right: fleetOs.left; rightMargin: Math.round(6 * view.u); verticalCenter: parent.verticalCenter } text: String(modelData.name).toUpperCase() + (modelData.self ? " *" : ""); sz: 11; u: view.u; mono: view.mono; c: modelData.online ? view.ink : view.dim }
+            T { anchors { left: parent.left; leftMargin: Math.round(18 * view.u); right: fleetOs.left; rightMargin: Math.round(6 * view.u); verticalCenter: parent.verticalCenter } text: String(modelData.name).toUpperCase() + (modelData.self ? " *" : "") + (fleetRow.isAiTarget ? "  ▸" : ""); sz: 11; u: view.u; mono: view.mono; c: fleetRow.isAiTarget ? view.accent : (modelData.online ? view.ink : view.dim); font.bold: fleetRow.isAiTarget }
+            MouseArea {
+              id: fleetHit
+              anchors.fill: parent
+              enabled: view.interactive && modelData.online && !!view.desk
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onPressed: function(m) { if (m.modifiers & Qt.ControlModifier) m.accepted = false }
+              onClicked: function(m) { if (!(m.modifiers & Qt.ControlModifier) && view.desk) view.desk.setAiHost(fleetRow.targetHost) }
+            }
           }
         }
+        T { visible: view.fleet.length > fleetPanel.fit; width: parent.width; text: "+" + (view.fleet.length - fleetPanel.fit) + " more"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim }
         T { visible: view.fleet.length === 0 || view.tsDown; width: parent.width; text: view.tsDown ? "tailscale " + view.tsState.toLowerCase() : "tailscale not answering"; sz: 10; u: view.u; mono: view.mono; c: view.tsState === "Stopped" || view.tsState === "NeedsLogin" ? view.danger : view.dim }
       }
     }
@@ -298,7 +334,7 @@ Item {
       readonly property real rowH: Math.round(62 * view.u)
       readonly property real headH: hostChip.height + Math.round(8 * view.u)
       readonly property real moreH: Math.round(16 * view.u)
-      readonly property int fit: Math.max(1, Math.floor((bodyItem.height - headH - moreH) / rowH))
+      readonly property int fit: Math.max(0, Math.floor((bodyItem.height - headH - moreH) / rowH))
       HudButton {
         id: hostChip
         v: view; sz: 9
@@ -382,6 +418,7 @@ Item {
     // CPU
     HudPanel {
       v: view; title: "CPU"; tag: String(view.cpu.model || "")
+      tagAlert: view.cpu.tempC !== null && view.cpu.tempC !== undefined && view.cpu.tempC > (view.cpu.tjmax || 100) * 0.9
       slot: "cpu"; animate: view.dragId !== slot; z: view.dragId === slot ? 50 : 1; opacity: view.dragId === slot ? 0.88 : 1
       x: view.rect(slot).x; y: view.rect(slot).y; width: view.rect(slot).w; height: view.rect(slot).h
       Speedometer {
@@ -394,12 +431,23 @@ Item {
         subColor: hasTemp && view.cpu.tempC > (view.cpu.tjmax || 100) * 0.9 ? view.danger : view.dim
       }
       Item {
+        id: cpuRight
         x: cpuG.width + Math.round(10 * view.u); width: Math.max(0, parent.width - x); height: parent.height
+        readonly property bool showSpark: height >= Math.round(92 * view.u)
+        readonly property real sparkH: showSpark ? Math.round(24 * view.u) : 0
         T { id: cpuCount; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: (view.cpu.cores || "--") + " CORES \u00b7 " + (view.cpu.threads || "--") + " CPUS"; sz: 9; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1 * view.u }
         CoreCluster {
           v: view; width: parent.width
-          anchors { top: cpuCount.bottom; topMargin: Math.round(4 * view.u); bottom: parent.bottom }
+          anchors { top: cpuCount.bottom; topMargin: Math.round(4 * view.u); bottom: cpuSparkCol.visible ? cpuSparkCol.top : parent.bottom; bottomMargin: cpuSparkCol.visible ? Math.round(4 * view.u) : 0 }
           values: view.cpu.coreBusy || []
+        }
+        Column {
+          id: cpuSparkCol
+          visible: cpuRight.showSpark
+          anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+          spacing: Math.round(2 * view.u)
+          T { width: parent.width; text: "CPU % " + ((view.hist.cpuPct || []).length * 2) + "S"; sz: 8.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1 * view.u }
+          Spark { v: view; width: parent.width; height: cpuRight.sparkH; values: view.hist.cpuPct || []; lo: 0; hi: 100 }
         }
       }
     }
@@ -444,7 +492,9 @@ Item {
       slot: "gfx"; animate: view.dragId !== slot; z: view.dragId === slot ? 50 : 1; opacity: view.dragId === slot ? 0.88 : 1
       x: view.rect(slot).x; y: view.rect(slot).y; width: view.rect(slot).w; height: view.rect(slot).h
       readonly property real rowH: Math.round(52 * view.u)
-      readonly property int fit: Math.max(1, Math.floor(bodyItem.height / rowH))
+      readonly property real moreH: Math.round(16 * view.u)
+      readonly property int rawFit: Math.max(0, Math.floor(bodyItem.height / rowH))
+      readonly property int fit: view.gpus.length > rawFit ? Math.max(0, Math.floor((bodyItem.height - moreH) / rowH)) : rawFit
       Column {
         width: parent.width
         Repeater {
@@ -466,6 +516,7 @@ Item {
                 sz: 10; u: view.u; mono: view.mono; c: view.dim }
           }
         }
+        T { visible: view.gpus.length > gfx.fit; width: parent.width; text: "+" + (view.gpus.length - gfx.fit) + " more"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim }
         T { visible: view.gpus.length === 0; text: "no display adapters"; sz: 10; u: view.u; mono: view.mono; c: view.dim }
       }
     }
@@ -475,6 +526,7 @@ Item {
       id: stg
       v: view; title: "STORAGE"
       tag: view.stor.mounts.length ? Hud.num(view.stor.mounts[0].usedGB) + " / " + Hud.num(view.stor.mounts[0].totalGB) + " GB" : ""
+      tagAlert: view.stor.mounts.length > 0 && view.stor.mounts[0].pct >= 90
       slot: "stg"; animate: view.dragId !== slot; z: view.dragId === slot ? 50 : 1; opacity: view.dragId === slot ? 0.88 : 1
       x: view.rect(slot).x; y: view.rect(slot).y; width: view.rect(slot).w; height: view.rect(slot).h
       Gauge {
@@ -498,7 +550,7 @@ Item {
           visible: stgRight.sparkAvail >= Math.round(10 * view.u)
           anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
           spacing: Math.round(2 * view.u)
-          T { width: parent.width; text: "ROOT % " + (view.hist.rootPct.length * 2) + "S"; sz: 9; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1 * view.u }
+          T { width: parent.width; text: (view.stor.mounts.length && view.stor.mounts[0].mount !== "/" ? view.stor.mounts[0].mount.toUpperCase() : "ROOT") + " % " + (view.hist.rootPct.length * 2) + "S"; sz: 9; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1 * view.u }
           Spark { v: view; width: parent.width; height: Math.max(6, Math.min(Math.round(30 * view.u), stgRight.sparkAvail)); values: view.hist.rootPct; lo: 0; hi: 100 }
         }
       }
@@ -513,7 +565,7 @@ Item {
       x: view.rect(slot).x; y: view.rect(slot).y; width: view.rect(slot).w; height: view.rect(slot).h
       readonly property real rowH: Math.round(18 * view.u)
       readonly property real footH: bodyItem.height > Math.round(120 * view.u) ? Math.round(52 * view.u) : 0
-      readonly property int fit: Math.max(1, Math.floor((bodyItem.height - Math.round(24 * view.u) - Math.round(20 * view.u) - footH) / rowH))
+      readonly property int fit: Math.max(0, Math.floor((bodyItem.height - Math.round(24 * view.u) - Math.round(20 * view.u) - footH) / rowH))
       readonly property var cols: [0.07, 0.4, 0.09, 0.15, 0.05, 0.08, 0.16]
       function cells(x) { return [x.id, x.node, x.bus, x.fmt, x.ch, x.rate, x.state + (x.isDefault ? " ◆" : "")] }
       function colors(x) { return [view.dim, view.ink, view.dim, view.dim, view.dim, view.dim, x.state === "RUNNING" ? view.ok : (x.state === "IDLE" ? view.accent : view.dim)] }
@@ -550,8 +602,9 @@ Item {
       slot: "np"; animate: view.dragId !== slot; z: view.dragId === slot ? 50 : 1; opacity: view.dragId === slot ? 0.88 : 1
       x: view.rect(slot).x; y: view.rect(slot).y; width: view.rect(slot).w; height: view.rect(slot).h
       readonly property real rowH: Math.round(18 * view.u)
-      readonly property real footH: bodyItem.height > Math.round(100 * view.u) ? Math.round(40 * view.u) : 0
-      readonly property int fit: Math.max(1, Math.floor((bodyItem.height - Math.round(22 * view.u) - footH) / rowH))
+      readonly property bool showNetSpark: bodyItem.height > Math.round(135 * view.u)
+      readonly property real footH: bodyItem.height > Math.round(100 * view.u) ? Math.round((showNetSpark ? 60 : 40) * view.u) : 0
+      readonly property int fit: Math.max(0, Math.floor((bodyItem.height - Math.round(22 * view.u) - footH) / rowH))
       readonly property var netCols: [0.24, 0.1, 0.3, 0.18, 0.18]
       Row {
         width: parent.width; height: parent.height; spacing: Math.round(14 * view.u)
@@ -570,6 +623,8 @@ Item {
           Column {
             visible: np.footH > 0
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            spacing: Math.round(2 * view.u)
+            Spark { visible: np.bodyItem.height > Math.round(135 * view.u); v: view; width: parent.width; height: Math.round(18 * view.u); values: view.hist.netBps || [] }
             T { width: parent.width; sz: 10; u: view.u; mono: view.mono; c: view.dim; text: "since boot  rx " + Hud.fmtBytes(view.net.rxBytes) + "  tx " + Hud.fmtBytes(view.net.txBytes) }
             T { width: parent.width; sz: 10; u: view.u; mono: view.mono; c: view.dim; text: "rate " + Hud.fmtRate(view.net.rxRate) + " rx  ·  " + Hud.fmtRate(view.net.txRate) + " tx" }
           }
@@ -584,9 +639,12 @@ Item {
               Item {
                 id: pcieRow
                 width: parent.width; height: np.rowH
-                T { anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.5; text: modelData.name; sz: 10.5; u: view.u; mono: view.mono; c: view.ink }
-                T { anchors.verticalCenter: parent.verticalCenter; x: parent.width * 0.52; width: parent.width * 0.2; text: String(modelData.speed).replace(" GT/s", "GT"); sz: 10; u: view.u; mono: view.mono; c: view.dim }
+                readonly property bool isAsleep: !!modelData.note
+                T { anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.5; text: modelData.name; sz: 10.5; u: view.u; mono: view.mono; c: pcieRow.isAsleep ? view.dim : view.ink }
+                T { visible: !pcieRow.isAsleep; anchors.verticalCenter: parent.verticalCenter; x: parent.width * 0.52; width: parent.width * 0.2; text: String(modelData.speed).replace(" GT/s", "GT"); sz: 10; u: view.u; mono: view.mono; c: view.dim }
+                T { visible: pcieRow.isAsleep; anchors.verticalCenter: parent.verticalCenter; x: parent.width * 0.52; width: parent.width * 0.48; text: String(modelData.note || "").toUpperCase(); sz: 9.5; u: view.u; mono: view.mono; c: view.dim }
                 Row {
+                  visible: !pcieRow.isAsleep
                   x: parent.width * 0.74; width: parent.width * 0.26; clip: true; anchors.verticalCenter: parent.verticalCenter; spacing: 1
                   readonly property int lanes: Math.min(16, Math.max(0, Number(modelData.maxWidth) || 0))
                   readonly property real pipW: Math.max(1, Math.min(Math.round(3 * view.u), Math.floor((width - Math.max(0, lanes - 1)) / Math.max(1, lanes))))
@@ -606,6 +664,8 @@ Item {
     HudPanel {
       id: ledger
       v: view; title: "SYSTEM LEDGER"
+      tag: view.led.updates > 0 ? view.led.updates + " UPDATES" : ""
+      tagAlert: view.led.updates > 0
       slot: "ledger"; animate: view.dragId !== slot; z: view.dragId === slot ? 50 : 1; opacity: view.dragId === slot ? 0.88 : 1
       x: view.rect(slot).x; y: view.rect(slot).y; width: view.rect(slot).w; height: view.rect(slot).h
       readonly property real bw: bodyItem.width
@@ -666,7 +726,14 @@ Item {
             }
           }
         }
-        T { visible: !ledger.compactH; width: parent.width; text: "now " + (view.led.powerProfile || "--"); sz: 9; u: view.u; mono: view.mono; c: view.dim }
+        T {
+          visible: !ledger.compactH
+          width: parent.width
+          readonly property var bat: view.led.battery || null
+          readonly property bool batLow: !!(bat && bat.pct <= 15 && bat.status === "Discharging")
+          text: "now " + (view.led.powerProfile || "--") + (bat ? ("  ·  BAT " + bat.pct + "%" + (bat.watts !== null && bat.watts !== undefined ? " " + Hud.num(bat.watts, 1) + "W" : "") + (bat.status === "Charging" ? " CHG" : (bat.status === "Full" ? " AC" : ""))) : "")
+          sz: 9; u: view.u; mono: view.mono; c: batLow ? view.danger : view.dim
+        }
       }
       // UPDATES
       Column {
@@ -714,7 +781,7 @@ Item {
           readonly property real wsBtnW: Math.max(12, Math.min(Math.round(28 * view.u), Math.floor((width - 5 * spacing) / 6)))
           Repeater { model: 6; HudButton { v: view; width: parent.wsBtnW; height: ledger.btnH; label: String(index + 1); active: view.focusedWs === index + 1; sz: 10; onClicked: if (view.interactive) Hyprland.dispatch("hl.dsp.focus({ workspace = \"" + (index + 1) + "\" })") } }
         }
-        T { visible: !ledger.compactH; width: parent.width; text: "SUPER+1..6"; sz: 9; u: view.u; mono: view.mono; c: view.dim }
+        T { visible: !ledger.compactH; width: parent.width; text: (view.focusedWsName !== "" ? "WS " + view.focusedWsName.toUpperCase() + "  ·  " : "") + "SUPER+1..6"; sz: 9; u: view.u; mono: view.mono; c: view.dim }
       }
     }
 

@@ -88,7 +88,7 @@ Item {
     border.width: 1; border.color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.6)
     Rectangle { x: 0; y: parent.height / 2; width: parent.width; height: 1; color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.4) }
     Text { textFormat: Text.PlainText; id: tag; x: Math.round(5 * f.u); width: parent.width - Math.round(8 * f.u); height: parent.height / 2; verticalAlignment: Text.AlignVCenter
-           text: panel ? panel.tag : ""; color: f.v ? f.v.ink : "#ccc"; elide: Text.ElideRight
+           text: panel ? panel.tag : ""; color: f.v ? (panel && panel.tagAlert ? f.v.danger : f.v.ink) : "#ccc"; elide: Text.ElideRight
            font.family: f.v ? f.v.mono : "monospace"; font.pixelSize: Math.max(7, Math.round(8.5 * f.u)) }
     Text { textFormat: Text.PlainText; x: Math.round(5 * f.u); y: parent.height / 2; width: parent.width - Math.round(8 * f.u); height: parent.height / 2; verticalAlignment: Text.AlignVCenter
            text: "SHT " + String(panel ? panel.slot : "").toUpperCase() + "  REV C"; color: f.v ? f.v.dim : "#888"; elide: Text.ElideRight

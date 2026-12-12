@@ -36,6 +36,7 @@ Scope {
   readonly property real scrimAlpha: root.dashboardVisible ? Hud.backdropScrimAlpha(dash.transparency) : 0
   property var deskView: null
 
+  readonly property alias dashModel: dash
   DashModel {
     id: dash
     // A hidden desk costs nothing: stop collecting while SUPER+I has it hidden.

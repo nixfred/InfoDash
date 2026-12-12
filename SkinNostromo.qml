@@ -68,6 +68,6 @@ Item {
   Item { visible: tag.text !== ""; anchors.right: parent.right; anchors.rightMargin: Math.round(14 * f.u); y: 0
          width: f.tagBoxW; height: Math.round(15 * f.u)
     Text { textFormat: Text.PlainText; id: tag; anchors.fill: parent; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter
-           text: panel && panel.tag !== "" ? "[ " + panel.tag + " ]" : ""; color: f.v ? f.v.dim : "#888"; elide: Text.ElideRight
+           text: panel && panel.tag !== "" ? "[ " + panel.tag + " ]" : ""; color: f.v ? (panel && panel.tagAlert ? f.v.danger : f.v.dim) : "#888"; elide: Text.ElideRight
            font.family: f.v ? f.v.mono : "monospace"; font.pixelSize: Math.max(8, Math.round(9 * f.u)) } }
 }

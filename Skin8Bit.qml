@@ -49,7 +49,7 @@ Item {
   Text { textFormat: Text.PlainText;
     anchors.right: parent.right; anchors.rightMargin: 4 * f.p; y: 2 * f.p; height: f.titleH - f.p; verticalAlignment: Text.AlignVCenter
     width: Math.max(0, f.width - (cursor8.x + cursor8.width + f.p) - 4 * f.p); horizontalAlignment: Text.AlignRight
-    text: panel ? panel.tag : ""; color: f.v ? f.v.dim : "#888"; elide: Text.ElideRight
+    text: panel ? panel.tag : ""; color: f.v ? (panel && panel.tagAlert ? f.v.danger : f.v.dim) : "#888"; elide: Text.ElideRight
     font.family: f.v ? f.v.mono : "monospace"; font.pixelSize: Math.max(8, Math.round(9 * f.u)); font.bold: true
   }
 }

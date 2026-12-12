@@ -8,6 +8,7 @@ Item {
   id: p
   property string title: ""
   property string tag: ""
+  property bool tagAlert: false
   property var v: null                 // the DashView (colours, fonts, skin, u)
   property string slot: ""             // layout id (usb, cpu, ...)
   property bool animate: true          // glide to new rectangles; off while being dragged

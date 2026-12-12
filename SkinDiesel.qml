@@ -54,6 +54,6 @@ Item {
               height: Math.round(17 * f.u); width: Math.max(0, Math.min(f.width * 0.34, tmTag.advanceWidth + Math.round(14 * f.u), f.width - Math.round(14 * f.u) - f.plateW - Math.round(36 * f.u))); radius: Math.round(3 * f.u); color: "transparent"
               border.width: 1; border.color: Qt.rgba(f.ink.r, f.ink.g, f.ink.b, 0.55)
     Text { textFormat: Text.PlainText; id: tagTxt; anchors.fill: parent; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter
-           text: panel ? panel.tag : ""; color: f.v ? f.v.dim : "#888"; elide: Text.ElideRight; font.bold: true
+           text: panel ? panel.tag : ""; color: f.v ? (panel && panel.tagAlert ? f.v.danger : f.v.dim) : "#888"; elide: Text.ElideRight; font.bold: true
            font.family: f.v ? f.v.mono : "sans-serif"; font.pixelSize: Math.max(8, Math.round(9 * f.u)); font.letterSpacing: 1.2 * f.u } }
 }
