@@ -435,9 +435,8 @@ Item {
       if (root.settingsReady && root._script !== "") root.kickScan()
     } else {
       if (collector.running) root._expectExit = true
-      root._scanSeq += 1
       aiKick.stop()
-      aiFetch.running = false
+      root._cancelScan()
       root.ready = false
     }
   }
