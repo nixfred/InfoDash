@@ -42,6 +42,11 @@ Item {
   readonly property var aiData: desk ? desk.aiData : null
   readonly property bool aiReady: !!aiData && aiData.host === aiHost
   readonly property var ai: aiReady ? aiData.rows : []
+  property string sessionFilter: ""
+  readonly property var sessions: Ai.byStatus(ai, sessionFilter)
+  readonly property bool liveSessions: aiReady && !aiStale && !aiError
+  onLiveSessionsChanged: if (!liveSessions) sessionFilter = ""
+  onAiHostChanged: sessionFilter = ""
   readonly property string aiError: aiReady ? aiData.error : ""
   // the link to the scanned host dropped: the rows are the last ones seen, not live
   readonly property bool aiStale: aiReady && !!aiData.stale
@@ -225,7 +230,7 @@ Item {
 
     // ---- header ----------------------------------------------------------------
     readonly property real hH: Math.round(58 * view.baseU)
-    T { id: titleText; x: Math.round(8 * view.baseU); y: Math.round(4 * view.baseU); text: "INFODASH  /  2.0"; font.bold: true; sz: 25; u: view.baseU; mono: view.mono; c: view.ink; font.letterSpacing: 3 * view.baseU; elide: Text.ElideNone }
+    T { id: titleText; x: Math.round(8 * view.baseU); y: Math.round(4 * view.baseU); text: "INFODASH  /  2.1"; font.bold: true; sz: 25; u: view.baseU; mono: view.mono; c: view.ink; font.letterSpacing: 3 * view.baseU; elide: Text.ElideNone }
     // brand line: "by @nixfred" + mark opens nixfred.com, the repo address opens the project page
     Item {
       id: brand
@@ -263,27 +268,73 @@ Item {
       x: screenLabel.x + screenLabel.implicitWidth + Math.round(18 * view.baseU); y: Math.round(18 * view.baseU); z: 100
       v: view
     }
+    // Native adaptation of PaceUI dashboard-stat-3 and dashboard-stat-4.
     Row {
       id: summary
-      x: picker.x + picker.width + 32 * view.baseU
-      visible: stage.width - x >= 940 * view.baseU
-      y: 6 * view.baseU
+      x: picker.x + picker.width + 24 * view.baseU
+      visible: stage.width - x >= 915 * view.baseU
+      y: 3 * view.baseU; spacing: 6 * view.baseU
+      readonly property real unit: view.baseU
+      readonly property real tile: Math.min(192 * unit, (stage.width - x - 400 * unit) / 5)
+      readonly property int online: view.fleet.filter(function(r) { return r.online }).length
+      readonly property int blocked: Ai.byStatus(view.ai, "blocked").length
+      readonly property int working: Ai.working(view.ai)
       Repeater {
         model: ["WORKING", "BLOCKED", "FLEET UP", "RECEIVE", "TRANSMIT"]
-        Item {
+        Rectangle {
+          id: stat
           required property int index
           required property string modelData
-          width: 108 * view.baseU; height: 44 * view.baseU
-          readonly property int blocked: view.ai.filter(function(r) { return r.status === "blocked" }).length
-          Rectangle { width: 2; height: parent.height; color: Hud.rgba(view.line, 0.38) }
-          T { x: 10 * view.baseU; text: modelData; sz: 9; u: view.baseU; mono: view.mono; c: view.ink; font.letterSpacing: view.baseU }
+          readonly property real u: summary.unit
+          readonly property bool network: index >= 3
+          readonly property string filter: index < 2 ? modelData.toLowerCase() : ""
+          readonly property bool selected: filter !== "" && view.sessionFilter === filter
+          readonly property int count: index === 0 ? summary.working : index === 1 ? summary.blocked : summary.online
+          readonly property int total: index < 2 ? view.ai.length : view.fleet.length
+          readonly property bool known: index < 2 ? view.liveSessions : index === 2 ? !!view.s.fleet && !view.tsDown : !!view.s.net
+          readonly property color tone: !known ? view.ink : index === 1 && count ? view.danger :
+            index === 2 ? view.ok : index === 3 ? view.cyan : index === 4 ? view.yellow : view.accent
+          readonly property var history: index === 3 ? view.hist.rxBps || [] : index === 4 ? view.hist.txBps || [] : []
+          width: Math.max(1, summary.tile); height: 52 * u; radius: 5 * u
+          color: Hud.rgba(tone, selected ? 0.24 : hit.containsMouse ? 0.16 : 0.08)
+          border.color: Hud.rgba(tone, selected || hit.containsMouse ? 1 : 0.24)
           T {
-            x: 10 * view.baseU; y: 15 * view.baseU; width: parent.width - x - 2
-            text: index < 2 ? (!view.aiReady || view.aiStale || view.aiError ? "--" : String(index ? parent.blocked : Ai.working(view.ai))) :
-                  index === 2 ? view.fleet.filter(function(r) { return r.online }).length + "/" + view.fleet.length :
-                  view.s.net ? Hud.fmtRate(index === 3 ? view.net.rxRate : view.net.txRate) : "--"
-            sz: index < 3 ? 19 : 14; u: view.baseU; mono: view.mono; font.bold: true
-            c: index === 1 && parent.blocked ? view.danger : index < 3 ? view.accent : view.cyan
+            x: 8 * stat.u; y: 5 * stat.u; text: stat.modelData
+            sz: 9; u: stat.u; mono: view.mono; c: view.ink; font.letterSpacing: u
+          }
+          T {
+            anchors.right: parent.right; anchors.rightMargin: 7 * stat.u; y: 4 * stat.u
+            sz: 10; u: stat.u; mono: view.mono; c: stat.tone; font.bold: true
+            text: {
+              if (!stat.network) return stat.selected ? "×" : hit.enabled ? "›" : ""
+              var a = stat.history, n = a.length
+              if (n < 2) return ""
+              return a[n-1] > a[n-2] ? "▲" : a[n-1] < a[n-2] ? "▼" : "="
+            }
+          }
+          T {
+            x: 8 * stat.u; y: 17 * stat.u; width: parent.width - 2 * x
+            text: !stat.known ? "--" : stat.network ? Hud.fmtRate(stat.index === 3 ? view.net.rxRate : view.net.txRate)
+                  : String(stat.count) + (stat.index === 2 ? "/" + stat.total : "")
+            sz: stat.network ? 13 : 18; u: stat.u; mono: view.mono; c: stat.tone; font.bold: true
+          }
+          Rectangle {
+            visible: !stat.network; x: 8 * stat.u; y: 43 * stat.u
+            width: Math.max(0, parent.width - 2 * x); height: 3 * stat.u; radius: height / 2
+            color: Hud.rgba(stat.tone, 0.2)
+            Rectangle {
+              height: parent.height; radius: parent.radius; color: stat.tone
+              width: stat.known && stat.total ? parent.width * stat.count / stat.total : 0
+            }
+          }
+          Spark {
+            visible: stat.network; v: view; values: stat.history; trace: stat.tone; lo: 0
+            x: 7 * stat.u; y: 34 * stat.u; width: Math.max(0, parent.width - 2 * x); height: 15 * stat.u
+          }
+          MouseArea {
+            id: hit; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+            enabled: view.interactive && stat.index < 2 && stat.known
+            onClicked: view.sessionFilter = stat.selected ? "" : stat.filter
           }
         }
       }
@@ -368,6 +419,12 @@ Item {
         visible: view.interactive
         onClicked: view.toggleHostMenu(hostChip)
       }
+      HudButton {
+        visible: view.sessionFilter !== ""; v: view; sz: 9
+        x: hostChip.width + 8 * view.u; width: Math.max(0, Math.min(implicitWidth, parent.width - x))
+        label: view.sessionFilter.toUpperCase() + "  " + view.sessions.length + "  ×"
+        active: true; onClicked: view.sessionFilter = ""
+      }
       T {   // the host link dropped: say so next to the chip, the rows below are the last known state
         visible: view.aiStale
         x: hostChip.width + Math.round(12 * view.u); y: Math.round((hostChip.height - implicitHeight) / 2)
@@ -382,15 +439,15 @@ Item {
         readonly property int rows: Math.max(1, Math.floor(available / aiPanel.rowH))
         height: available
         snapMode: GridView.SnapToRow
-        model: view.ai.length
+        model: view.sessions.length
         clip: true; boundsBehavior: Flickable.StopAtBounds
         cellWidth: width / aiPanel.columns; cellHeight: Math.max(aiPanel.rowH, available / rows)
         onCountChanged: if (contentY > Math.max(0, contentHeight - height)) positionViewAtEnd()
-        Connections { target: view; function onAiHostChanged() { sessionList.positionViewAtBeginning() } }
+        Connections { target: view; function onAiHostChanged() { sessionList.positionViewAtBeginning() } function onSessionFilterChanged() { sessionList.positionViewAtBeginning() } }
         delegate: Item {
             id: rowItem
             required property int index
-            readonly property var row: view.ai[index] || ({ kind: "", ws: "", project: "", status: "unknown", title: "", text: "", agent: "", model: "", cwd: "", provider: "", pid: 0, paneId: "", activeSec: -1, ageSec: 0 })
+            readonly property var row: view.sessions[index] || ({ kind: "", ws: "", project: "", status: "unknown", title: "", text: "", agent: "", model: "", cwd: "", provider: "", pid: 0, paneId: "", activeSec: -1, ageSec: 0 })
             readonly property bool herdr: row.kind === "herdr"
             width: Math.max(0, sessionList.cellWidth - 12 * view.u); height: sessionList.cellHeight
             Rectangle { anchors.fill: parent; anchors.bottomMargin: 2; color: rowMa.pressed ? Hud.rgba(view.accent, 0.24) : (rowMa.containsMouse ? Hud.rgba(view.accent, 0.11) : Hud.rgba(view.statusColor(row.status), view.aiStale ? 0 : 0.045)) }
@@ -449,7 +506,8 @@ Item {
       }
       Column {
         y: aiPanel.headH; width: parent.width
-        T { visible: view.aiReady && view.ai.length === 0 && view.aiError === ""; text: view.aiHost === "" ? "no agent sessions running" : "no agent sessions on " + view.aiHost; sz: 10; u: view.u; mono: view.mono; c: view.dim }
+        T { visible: view.sessionFilter !== "" && !view.sessions.length; text: "No " + view.sessionFilter + " sessions"; sz: 10; u: view.u; mono: view.mono; c: view.dim }
+        T { visible: !view.sessionFilter && view.aiReady && view.ai.length === 0 && view.aiError === ""; text: view.aiHost === "" ? "no agent sessions running" : "no agent sessions on " + view.aiHost; sz: 10; u: view.u; mono: view.mono; c: view.dim }
         T { visible: !view.aiReady; text: view.aiHost === "" ? "scanning..." : "connecting to " + view.aiHost + "..."; sz: 10; u: view.u; mono: view.mono; c: view.dim }
         T { visible: view.aiError !== ""; width: parent.width; text: view.aiError; sz: 10; u: view.u; mono: view.mono; c: view.danger; wrapMode: Text.Wrap; elide: Text.ElideNone }
       }

@@ -20,7 +20,7 @@ Item {
   property bool ready: false
   property string error: ""
   readonly property string collectorPath: decodeURIComponent(Qt.resolvedUrl("collector.ts").toString().replace(/^file:\/\//, ""))
-  readonly property string version: "2.0.0"
+  readonly property string version: "2.1.0"
 
   // --- layout store ------------------------------------------------------------
   // One file for every monitor: { "version": 1, "screens": { "DP-3": { panelId: {x,y,w,h} } } }.

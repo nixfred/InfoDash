@@ -313,6 +313,8 @@ test("Tailscale stays visible without doubling link totals, rates or history", a
     expect(wifi.txRate).toBeGreaterThan(0);
     expect(net.rxRate).toBe(wifi.rxRate);
     expect(net.txRate).toBe(wifi.txRate);
+    expect(hist.rxBps.at(-1)).toBe(Math.round(wifi.rxRate));
+    expect(hist.txBps.at(-1)).toBe(Math.round(wifi.txRate));
     expect(hist.netBps.at(-1)).toBe(Math.round(wifi.rxRate + wifi.txRate));
 
     r.file("next", frame(row("lo", 999, 999), row("tailscale0", 500, 200)));

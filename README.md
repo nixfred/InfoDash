@@ -20,6 +20,10 @@
 
 ---
 
+## What's new in 2.1
+
+The header adapts PaceUI's `dashboard-stat-3` and `dashboard-stat-4` patterns in native QML. Working and Blocked show shares of all sessions on the selected host. Click either to filter the session list, then click again to clear. Fleet Up shows the online share of the displayed fleet. Receive and Transmit each plot up to 45 samples on independent scales. The arrows compare the last two samples.
+
 ## What's new in 2.0
 
 - CPU, memory, storage and graphics share the top row. The header shows active and blocked sessions, online hosts and transfer rates.

@@ -16,7 +16,8 @@ Item {
   onVChanged: cv.requestPaint()
   onWidthChanged: cv.requestPaint()
   onHeightChanged: cv.requestPaint()
-  Connections { target: s.v; function onAccentChanged() { cv.requestPaint() } }
+  property color trace: v ? v.accent : "transparent"
+  onTraceChanged: cv.requestPaint()
   Canvas {
     id: cv
     anchors.fill: parent
@@ -38,7 +39,7 @@ Item {
       var w = width, h = height - 2, step = w / (a.length - 1)
       if (s.style === "step") {                                   // block columns (8-bit, terminal, cassette)
         var bw = Math.max(2, Math.floor(w / a.length) - 1)
-        ctx.fillStyle = Hud.css(s.v.accent, 0.85)
+        ctx.fillStyle = Hud.css(s.trace, 0.85)
         for (i = 0; i < a.length; i++) {
           var frac = Hud.clamp((a[i] - mn) / (mx - mn), 0, 1)
           var bh = Math.max(2, Math.round(frac * (h - 2)))
@@ -51,14 +52,14 @@ Item {
         var x = i * step, y = h - Hud.clamp((a[i] - mn) / (mx - mn), 0, 1) * (h - 2) - 1
         if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
       }
-      ctx.strokeStyle = Hud.css(s.v.accent, 0.95); ctx.lineWidth = s.style === "line" ? 1.6 : 1.2; ctx.stroke()
+      ctx.strokeStyle = Hud.css(s.trace, 0.95); ctx.lineWidth = s.style === "line" ? 1.6 : 1.2; ctx.stroke()
       if (s.style === "line") {                                   // line with sample dots (drafting, deco, brass)
-        ctx.fillStyle = Hud.css(s.v.accent, 1)
+        ctx.fillStyle = Hud.css(s.trace, 1)
         for (i = 0; i < a.length; i += Math.max(1, Math.floor(a.length / 10))) ctx.fillRect(i * step - 1.5, h - Hud.clamp((a[i] - mn) / (mx - mn), 0, 1) * (h - 2) - 2.5, 3, 3)
         return
       }
       ctx.lineTo(w, h + 1); ctx.lineTo(0, h + 1); ctx.closePath()
-      ctx.fillStyle = Hud.css(s.v.accent, 0.14); ctx.fill()
+      ctx.fillStyle = Hud.css(s.trace, 0.14); ctx.fill()
     }
   }
 }

@@ -213,7 +213,10 @@ function scanError(cur, host, msg) {
   return { host: cur.host, rows: cur.rows, error: (host === "" ? "" : "ssh " + host + ": ") + stripControl(msg), ts: cur.ts, okTs: cur.okTs, stale: cur.stale }
 }
 
-function working(rows) { var n = 0; for (var i = 0; i < rows.length; i++) if (rows[i].kind === "herdr" && rows[i].status === "working") n++; return n }
+function byStatus(rows, status) {
+  return status ? rows.filter(function(row) { return row.kind === "herdr" && row.status === status }) : rows
+}
+function working(rows) { return byStatus(rows, "working").length }
 
 function ago(sec) {
   if (sec < 0) return ""

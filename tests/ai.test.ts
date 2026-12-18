@@ -6,7 +6,15 @@ import { join } from "node:path";
 
 const src = readFileSync(new URL("../Ai.js", import.meta.url), "utf8").replace(/^\.pragma library.*$/m, "");
 const SCRIPT = readFileSync(new URL("../scan.sh", import.meta.url), "utf8");
-const A: any = new Function(src + "; return { sections, build, scanResult, scanError, working, ago, etime, homeShort, clean, stripControl, findHerdrWindow, sshTarget, herdrClient, RUN_WRAP, FOCUS_WRAP, WIN_FIND_CMD, splitWindows, echoPush, consumeEcho, isEcho };")();
+const A: any = new Function(src + "; return { sections, build, scanResult, scanError, byStatus, working, ago, etime, homeShort, clean, stripControl, findHerdrWindow, sshTarget, herdrClient, RUN_WRAP, FOCUS_WRAP, WIN_FIND_CMD, splitWindows, echoPush, consumeEcho, isEcho };")();
+
+test("header filters preserve pane identity and exclude unmanaged sessions", () => {
+  const rows = [{kind:"herdr",status:"blocked",paneId:"a"}, {kind:"proc",status:"blocked"}, {kind:"herdr",status:"working",paneId:"b"}];
+  expect(A.byStatus(rows, "blocked")).toEqual([rows[0]]);
+  expect(A.byStatus(rows, "working")).toEqual([rows[2]]);
+  expect(A.byStatus(rows, "")).toBe(rows);
+  expect(A.byStatus([], "working")).toEqual([]);
+});
 
 const agent = (o: any) => ({ agent: "claude", agent_status: "idle", cwd: "/p/a", pane_id: "w1:p1", workspace_id: "w1", terminal_title_stripped: "T", agent_session: { value: "id1" }, ...o });
 const scan = (agents: any[], ws: any[], proc = "", snip = "") =>

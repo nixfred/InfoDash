@@ -2,6 +2,11 @@
 
 All notable changes to InfoDash are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [2.1.0] - 2026-12-18
+
+- Added native progress cards for session activity and fleet availability, plus independent receive and transmit histories with direction indicators.
+- Click Working or Blocked to filter sessions. Click again or clear the filter inside the panel to return to all sessions.
+
 ## [2.0.0] - 2026-12-17
 
 - Live system telemetry leads the new layout. Sessions scroll independently beside the fleet. The header summarizes current activity.

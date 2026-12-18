@@ -468,7 +468,7 @@ const updates = cached(900000, { count: null as number | null, done: false }, as
 }, (v) => v.count === null, 60000);
 
 // ---------------------------------------------------------------- tick
-const hist = { memGB: [] as number[], rootPct: [] as number[], cpuPct: [] as number[], netBps: [] as number[] };
+const hist = { memGB: [] as number[], rootPct: [] as number[], cpuPct: [] as number[], netBps: [] as number[], rxBps: [] as number[], txBps: [] as number[] };
 const push = (a: number[], v: number | null | undefined) => { if (v === null || v === undefined) return; a.push(Math.round(v * 10) / 10); if (a.length > HISTORY) a.shift(); };
 
 function snapshot() {
@@ -476,6 +476,8 @@ function snapshot() {
   push(hist.memGB, m.usedGB);
   push(hist.rootPct, (st.mounts.find((x: any) => x.mount === "/") || st.mounts[0] || {}).pct);
   push(hist.cpuPct, c.busyPct);
+  push(hist.rxBps, Math.round(n.rxRate));
+  push(hist.txBps, Math.round(n.txRate));
   push(hist.netBps, Math.round(n.rxRate + n.txRate));
   return {
     v: 1, ts: Date.now(), host: hostname().split(".")[0], uptimeSec: Math.round(num(rd("/proc/uptime").split(" ")[0]) ?? 0),
