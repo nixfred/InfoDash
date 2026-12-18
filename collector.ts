@@ -313,9 +313,14 @@ const addrs = cached<Record<string, string>>(5000, {}, async () => {
 });
 function net() {
   const now = performance.now(), dt = Math.max(0.2, (now - prevNetAt) / 1000); prevNetAt = now;
+  const counters = rd(process.env.INFODASH_NET_DEV || "/proc/net/dev");
   const cur: Record<string, { rx: number; tx: number }> = {}, ifaces: any[] = [], ad = addrs();
-  let rxT = 0, txT = 0, rxR = 0, txR = 0;
-  for (const l of rd("/proc/net/dev").split("\n").slice(2)) {
+  // Tunnel payloads also cross the underlying link. Keep their rows, but
+  // only use them for totals in a tunnel-only network namespace.
+  const links = { rxBytes: 0, txBytes: 0, rxRate: 0, txRate: 0 };
+  const tunnels = { ...links };
+  let hasLink = false;
+  for (const l of counters.split("\n").slice(2)) {
     const m = l.match(/^\s*([^:]+):\s*(\d+)(?:\s+\d+){7}\s+(\d+)/); if (!m) continue;
     const name = m[1]; if (name === "lo" || /^(veth|docker|br-|virbr)/.test(name)) continue;
     cur[name] = { rx: Number(m[2]), tx: Number(m[3]) };
@@ -323,11 +328,15 @@ function net() {
     const op = rd(`${SYS}/class/net/${name}/operstate`), addr = ad[name] || "";
     const state = op === "up" || (op === "unknown" && addr) ? "UP" : "DOWN";
     ifaces.push({ name, state, addr: addr || (state === "UP" ? "no address" : "no carrier"), rxRate: rate.rx, txRate: rate.tx });
-    rxT += cur[name].rx; txT += cur[name].tx; rxR += rate.rx; txR += rate.tx;
+    const tunnel = /^tailscale\d+$/.test(name);
+    const totals = tunnel ? tunnels : links;
+    if (!tunnel) hasLink = true;
+    totals.rxBytes += cur[name].rx; totals.txBytes += cur[name].tx;
+    totals.rxRate += rate.rx; totals.txRate += rate.tx;
   }
   prevNet = cur;
   ifaces.sort((a, b) => (a.state === b.state ? 0 : a.state === "UP" ? -1 : 1));
-  return { ifaces: ifaces.slice(0, 5), rxBytes: rxT, txBytes: txT, rxRate: rxR, txRate: txR };
+  return { ifaces: ifaces.slice(0, 5), ...(hasLink ? links : tunnels) };
 }
 
 // ---------------------------------------------------------------- pcie

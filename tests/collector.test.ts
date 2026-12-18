@@ -294,3 +294,30 @@ test("the snapshot the overlay seeds from is valid JSON, private (0600 whatever 
     expect(readdirSync(run).filter((f) => f.includes(".tmp."))).toEqual([]);
   } finally { p.kill(); await p.exited; done(r); }
 });
+
+test("Tailscale stays visible without doubling link totals, rates or history", async () => {
+  const r = rig();
+  const row = (name: string, rx: number, tx: number) => name + ": " + rx + " 0 0 0 0 0 0 0 " + tx;
+  const frame = (...rows: string[]) => ["header", "fields", ...rows].join("\n");
+  const env = { INFODASH_NET_DEV: join(r.dir, "dev") };
+  try {
+    r.file("dev", frame(row("tailscale0", 100, 50), row("wlan0", 200, 90)));
+    r.file("next", frame(row("tailscale0", 400, 150), row("wlan0", 600, 250)));
+    // The asynchronous address lookup runs after the baseline counters are read.
+    r.stub("ip", 'cat "' + join(r.dir, "next") + '" > "$INFODASH_NET_DEV"');
+    const { net, hist } = await once(r, env);
+    expect(net).toMatchObject({ rxBytes: 600, txBytes: 250 });
+    const [tun, wifi] = net.ifaces;
+    expect(tun.name).toBe("tailscale0");
+    expect(tun.rxRate).toBeGreaterThan(0);
+    expect(wifi.txRate).toBeGreaterThan(0);
+    expect(net.rxRate).toBe(wifi.rxRate);
+    expect(net.txRate).toBe(wifi.txRate);
+    expect(hist.netBps.at(-1)).toBe(Math.round(wifi.rxRate + wifi.txRate));
+
+    r.file("next", frame(row("lo", 999, 999), row("tailscale0", 500, 200)));
+    const only = (await once(r, env)).net;
+    expect(only).toMatchObject({ rxBytes: 500, txBytes: 200 });
+    expect(only.rxRate).toBeGreaterThan(0);
+  } finally { done(r); }
+});

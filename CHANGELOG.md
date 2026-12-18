@@ -2,6 +2,11 @@
 
 All notable changes to InfoDash are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.3.1] - 2026-12-17
+
+### Fixed
+- Network totals, rates and the sparkline now count Tailscale traffic once. The tunnel keeps its own row and supplies totals when no other eligible interface exists.
+
 ## [0.3.0] - 2026-12-12
 
 ### Added
