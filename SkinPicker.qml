@@ -3,15 +3,27 @@ import "Hud.js" as Hud
 import "Skins.js" as Skins
 
 // The skin switcher. A small, dim chip in the header shows the current skin; clicking it
-// opens a compact strip of every skin (hover shows a one-line hint). Pick one, press Esc or
-// click away and it closes. Quiet by default so it stays out of the way.
+// opens a compact strip of every skin (hover previews the skin and shows a one-line hint;
+// click commits it). Press Esc or click away to revert and close. Quiet by default.
 Item {
   id: sp
   property var v: null                 // the DashView
   property bool open: false
   readonly property real u: v ? v.u : 1
-  readonly property string current: v && v.skin ? v.skin.id : Skins.DEFAULT
+  readonly property string current: v && v.desk ? v.desk.skinId : Skins.DEFAULT
+  property string previewSkinId: ""
   property string hint: ""
+  property real _lockedCellW: 0
+  property real _lockedSpX: 0
+  onOpenChanged: {
+    if (open) {
+      _lockedCellW = tm.advanceWidth + Math.round(26 * u)
+      _lockedSpX = x
+    } else {
+      previewSkinId = ""
+      hint = ""
+    }
+  }
   width: chip.width; height: chip.height
 
   Rectangle {
@@ -29,7 +41,7 @@ Item {
     id: strip
     visible: sp.open
     readonly property real stageW: sp.parent ? sp.parent.width : (sp.v ? sp.v.width : 1200)
-    x: Math.max(-sp.x, Math.min(0, stageW - sp.x - width))
+    x: sp.open ? Math.max(-sp._lockedSpX, Math.min(0, stageW - sp._lockedSpX - width)) + (sp._lockedSpX - sp.x) : 0
     y: chip.height + Math.round(6 * sp.u)
     width: Math.max(flow.width, sizeRow.width, modes.width) + Math.round(20 * sp.u); height: flow.height + modes.height + Math.round(8 * sp.u) + sizeRow.height + hintT.height + Math.round(30 * sp.u)
     color: sp.v ? Hud.rgba(sp.v.bg, 0.99) : "#111"; border.width: 1; border.color: sp.v ? Hud.rgba(sp.v.accent, 0.8) : "#4cf"
@@ -40,7 +52,7 @@ Item {
     // always even (two rows of seven, or seven rows of two when space is tight; never a stray last button).
     TextMetrics { id: tm; font.family: sp.v ? sp.v.mono : "monospace"; font.pixelSize: Math.max(8, Math.round(9.5 * sp.u)); font.letterSpacing: 1.4 * sp.u
                   text: "MMMMMMMMM" }
-    readonly property real cellW: tm.advanceWidth + Math.round(26 * sp.u)
+    readonly property real cellW: sp.open && sp._lockedCellW > 0 ? sp._lockedCellW : (tm.advanceWidth + Math.round(26 * sp.u))
     readonly property real avail: Math.max(cellW, stageW - Math.round(24 * sp.u))
     readonly property int cols: {
       var n = Skins.list.length, sps = Math.round(6 * sp.u)
@@ -61,8 +73,14 @@ Item {
           width: strip.cellW
           label: modelData.name
           active: modelData.id === sp.current
-          onClicked: { if (sp.v && sp.v.desk) sp.v.desk.setSkin(modelData.id); sp.open = false }
-          onHoveredChanged: if (hovered) sp.hint = modelData.hint; else if (sp.hint === modelData.hint) sp.hint = ""
+          onClicked: { sp.previewSkinId = ""; if (sp.v && sp.v.desk) sp.v.desk.setSkin(modelData.id); sp.open = false }
+          onHoveredChanged: if (hovered) {
+            sp.hint = modelData.hint
+            sp.previewSkinId = modelData.id
+          } else {
+            if (sp.hint === modelData.hint) sp.hint = ""
+            if (sp.previewSkinId === modelData.id) sp.previewSkinId = ""
+          }
         }
       }
     }

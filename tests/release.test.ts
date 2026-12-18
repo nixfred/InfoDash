@@ -152,3 +152,14 @@ test("public repo privacy guard: no personal emails, tailnet domains, or hardcod
   }
   expect(hits).toEqual([]);
 });
+
+test("SkinPicker previews skin on hover temporarily and only commits on click", () => {
+  const picker = read("SkinPicker.qml");
+  const view = read("DashView.qml");
+  expect(picker).toContain('property string previewSkinId: ""');
+  expect(picker).toContain("sp.previewSkinId = modelData.id");
+  expect(picker).toContain('if (sp.previewSkinId === modelData.id) sp.previewSkinId = ""');
+  expect(picker).toContain("onOpenChanged:");
+  expect(picker).toContain("sp.v.desk.setSkin(modelData.id)");
+  expect(view).toContain("picker.open && picker.previewSkinId !== \"\" ? picker.previewSkinId : (desk ? desk.skinId : Skins.DEFAULT)");
+});

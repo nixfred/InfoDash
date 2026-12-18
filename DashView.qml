@@ -63,7 +63,8 @@ Item {
   readonly property real baseU: Math.max(0.8, Math.min(2.0, Math.min(width / 1900, height / 1100)))
   readonly property real u: baseU * fontScale
   // --- skin: shapes, type and gauge art only; colours below never change with the skin ----
-  readonly property var skin: Skins.get(desk ? desk.skinId : Skins.DEFAULT)
+  readonly property string effectiveSkinId: picker.open && picker.previewSkinId !== "" ? picker.previewSkinId : (desk ? desk.skinId : Skins.DEFAULT)
+  readonly property var skin: Skins.get(effectiveSkinId)
   readonly property var _families: Qt.fontFamilies()
   function pickFont(list) {
     for (var i = 0; i < list.length; i++) {
