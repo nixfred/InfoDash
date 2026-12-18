@@ -779,7 +779,7 @@ Item {
               height: ledger.btnH
               label: ledger.narrowPower ? (modelData === "power-saver" ? "SAVER" : (modelData === "balanced" ? "BAL" : "PERF")) : String(modelData).toUpperCase()
               active: view.led.powerProfile === modelData
-              onClicked: view.sh(["busctl", "set-property", "net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", "ActiveProfile", "s", modelData])
+              onClicked: view.sh(["sh", "-c", "busctl set-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile s \"$1\" && { d=\"${OMARCHY_POWERPROFILES_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/powerprofiles}\"; if [ -d \"$d\" ] || command -v omarchy-powerprofiles-set >/dev/null 2>&1; then mkdir -p \"$d\" && { [ \"$(busctl get-property org.freedesktop.UPower /org/freedesktop/UPower org.freedesktop.UPower OnBattery 2>/dev/null)\" = 'b true' ] && k=battery || k=ac; t=\"$d/.$k.$$.tmp\"; printf '%s\\n' \"$1\" >\"$t\" && mv -f \"$t\" \"$d/$k\"; }; fi; }", "_", modelData])
             }
           }
         }

@@ -34,11 +34,13 @@ test("every Ai., Layout., Hud. and Skins. call in the QML exists in its JS file 
   expect(missing).toEqual([]);
 });
 
-test("the power buttons write the same D-Bus property the collector reads, and no Python script", () => {
+test("the power buttons write the same D-Bus property the collector reads, persist Omarchy AC/battery state, and use no Python script", () => {
   const view = read("DashView.qml");
   expect(view).not.toContain("powerprofilesctl");
   const [service, path, iface, prop] = POWER_PROFILE_CMD.slice(POWER_PROFILE_CMD.indexOf("get-property") + 1);
-  expect(view).toContain(`["busctl", "set-property", "${service}", "${path}", "${iface}", "${prop}", "s", modelData]`);
+  expect(view).toContain(`busctl set-property ${service} ${path} ${iface} ${prop} s`);
+  expect(view).toContain("omarchy/powerprofiles");
+  expect(view).toContain("org.freedesktop.UPower OnBattery");
 });
 
 test("click-to-jump runs through the wrappers and splitter that are tested in Ai.js", () => {
