@@ -182,10 +182,10 @@ Item {
       width: Math.min(cv.width / 2, 9 * g.u); height: width; radius: width / 2; antialiasing: true
       color: g.v ? Hud.rgba(g.v.ink, 0.85) : "#fff"
     }
-    T { anchors.centerIn: parent; anchors.verticalCenterOffset: -Math.round(4 * g.u)
+    T { anchors.centerIn: parent; anchors.verticalCenterOffset: g.style === "needle" ? 0.17 * cv.width : -Math.round(4 * g.u)
         width: Math.max(0, parent.width - Math.round(20 * g.u)); horizontalAlignment: Text.AlignHCenter
-        text: g.known ? Hud.num(g.value, g.decimals) : "--"; sz: 24; u: g.u; mono: g.v ? g.v.mono : "monospace"; c: g.v ? g.v.ink : "#fff"; font.bold: true }
-    T { anchors.horizontalCenter: parent.horizontalCenter; y: parent.height * 0.5 + Math.round(14 * g.u)
+        text: g.known ? Hud.num(g.value, g.decimals) : "--"; sz: g.style === "needle" ? Math.min(21, cv.width * 0.16 / g.u) : 24; u: g.u; mono: g.v ? g.v.mono : "monospace"; c: g.v ? g.v.ink : "#fff"; font.bold: true }
+    T { anchors.horizontalCenter: parent.horizontalCenter; y: g.style === "needle" ? parent.height * 0.77 : parent.height * 0.5 + Math.round(14 * g.u)
         width: Math.max(0, parent.width - Math.round(24 * g.u)); horizontalAlignment: Text.AlignHCenter
         text: g.unit; sz: 9; u: g.u; mono: g.v ? g.v.mono : "monospace"; c: g.v ? g.v.dim : "#888"; font.letterSpacing: 1.2 * g.u }
   }

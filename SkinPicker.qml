@@ -31,20 +31,20 @@ Item {
     readonly property real stageW: sp.parent ? sp.parent.width : (sp.v ? sp.v.width : 1200)
     x: Math.max(-sp.x, Math.min(0, stageW - sp.x - width))
     y: chip.height + Math.round(6 * sp.u)
-    width: Math.max(flow.width, sizeRow.width) + Math.round(20 * sp.u); height: flow.height + sizeRow.height + hintT.height + Math.round(30 * sp.u)
-    color: sp.v ? Hud.rgba(sp.v.bg, 0.94) : "#111"; border.width: 1; border.color: sp.v ? Hud.rgba(sp.v.accent, 0.8) : "#4cf"
+    width: Math.max(flow.width, sizeRow.width, modes.width) + Math.round(20 * sp.u); height: flow.height + modes.height + Math.round(8 * sp.u) + sizeRow.height + hintT.height + Math.round(30 * sp.u)
+    color: sp.v ? Hud.rgba(sp.v.bg, 0.99) : "#111"; border.width: 1; border.color: sp.v ? Hud.rgba(sp.v.accent, 0.8) : "#4cf"
     radius: chip.radius > 0 ? Math.round(6 * sp.u) : 0
     // Swallow clicks on popup background/padding so they never fall through to the backdrop and close the picker.
     MouseArea { anchors.fill: parent }
     // Equal-width cells in a grid whose column count divides the skin count, so the rows are
-    // always even (one row of 9, or 3 x 3 when space is tight; never a stray last button).
+    // always even (two rows of seven, or seven rows of two when space is tight; never a stray last button).
     TextMetrics { id: tm; font.family: sp.v ? sp.v.mono : "monospace"; font.pixelSize: Math.max(8, Math.round(9.5 * sp.u)); font.letterSpacing: 1.4 * sp.u
-                  text: Skins.list.reduce(function(a, k) { return k.name.length > a.length ? k.name : a }, "") }
+                  text: "MMMMMMMMM" }
     readonly property real cellW: tm.advanceWidth + Math.round(26 * sp.u)
     readonly property real avail: Math.max(cellW, stageW - Math.round(24 * sp.u))
     readonly property int cols: {
       var n = Skins.list.length, sps = Math.round(6 * sp.u)
-      for (var d = n; d >= 1; d--)
+      for (var d = Math.min(n, 7); d >= 1; d--)
         if (n % d === 0 && d * cellW + (d - 1) * sps <= avail) return d
       return 1
     }
@@ -66,10 +66,26 @@ Item {
         }
       }
     }
+    Row {
+      id: modes
+      x: flow.x; y: flow.y + flow.height + Math.round(8 * sp.u)
+      spacing: 8 * sp.u
+      T { text: "LAYOUT"; anchors.verticalCenter: parent.verticalCenter; sz: 10; u: sp.u; c: sp.v ? sp.v.ink : "#fff" }
+      Repeater {
+        model: ["telemetry", "classic", "saved"]
+        HudButton {
+          required property string modelData
+          v: sp.v; label: modelData.toUpperCase(); sz: 10
+          enabled: !!sp.v && !!sp.v.desk && (modelData !== "saved" || !!sp.v.desk.layouts[sp.v.screenName])
+          active: !!sp.v && !!sp.v.desk && sp.v.desk.presetFor(sp.v.screenName) === modelData
+          onClicked: { sp.v.desk.selectPreset(sp.v.screenName, modelData); sp.open = false }
+        }
+      }
+    }
     // InfoDash's own text size (independent of the system font size): 80% to 150%
     Row {
       id: sizeRow
-      x: Math.round(10 * sp.u); y: flow.y + flow.height + Math.round(8 * sp.u)
+      x: Math.round(10 * sp.u); y: modes.y + modes.height + Math.round(8 * sp.u)
       spacing: Math.round(8 * sp.u); height: Math.round(24 * sp.u)
       T { anchors.verticalCenter: parent.verticalCenter; text: "TEXT SIZE"; sz: 9.5; u: sp.u; mono: sp.v ? sp.v.mono : "monospace"; c: sp.v ? sp.v.ink : "#fff"; font.letterSpacing: 1.4 * sp.u; elide: Text.ElideNone }
       HudButton { v: sp.v; sz: 10; width: Math.round(36 * sp.u); label: "A\u2212"; onClicked: if (sp.v && sp.v.desk) sp.v.desk.setFontScale(sp.v.fontScale - 0.1) }

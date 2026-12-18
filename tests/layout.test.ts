@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 // Layout.js is a QML ".pragma library": strip the pragma and load it as plain JS.
 const src = readFileSync(new URL("../Layout.js", import.meta.url), "utf8").replace(/^\.pragma library.*$/m, "");
-const L: any = new Function(src + "; return { COLS, ROWS, MINS, defaults, ids, valid, sanitize, overlaps, clampRect, place, placeNear, copy, copyRect, rectKey };")();
+const L: any = new Function(src + "; return { COLS, ROWS, MINS, classic, defaults, ids, valid, sanitize, overlaps, clampRect, place, placeNear, copy, copyRect, rectKey };")();
 
 test("default layout is legal and tiles the whole grid", () => {
   const d = L.defaults();
@@ -22,7 +22,7 @@ test("sanitize falls back to defaults for junk or overlapping saves", () => {
 });
 
 test("move into free space: no one else moves", () => {
-  const d = L.defaults();
+  const d = L.classic();
   d.cpu = { x: 28, y: 0, w: 10, h: 5 };           // shrink to its minimum: rows 5-6 become free
   expect(L.valid(d)).toBe(true);
   const r = L.place(d, "cpu", { x: 28, y: 2, w: 10, h: 5 });
@@ -33,7 +33,7 @@ test("move into free space: no one else moves", () => {
 });
 
 test("move onto another panel pushes it clear, nothing overlaps", () => {
-  const d = L.defaults();
+  const d = L.classic();
   const r = L.place(d, "stg", { x: 28, y: 7, w: 10, h: 7 });   // storage onto graphics (same size, packed)
   expect(r).not.toBeNull();
   expect(L.valid(r)).toBe(true);
@@ -42,7 +42,7 @@ test("move onto another panel pushes it clear, nothing overlaps", () => {
 });
 
 test("a push chains: pushed panels push the next one", () => {
-  const e = L.defaults();
+  const e = L.classic();
   e.pw = { x: 0, y: 14, w: 24, h: 4 }; e.np = { x: 24, y: 14, w: 24, h: 4 };
   e.ledger = { x: 0, y: 18, w: 48, h: 3 };   // rows 21..23 free
   expect(L.valid(e)).toBe(true);
@@ -54,13 +54,13 @@ test("a push chains: pushed panels push the next one", () => {
 });
 
 test("impossible push returns null instead of a broken layout", () => {
-  const d = L.defaults();                       // fully packed
+  const d = L.classic();                       // fully packed
   const r = L.place(d, "ledger", { x: 0, y: 0, w: 48, h: 24 });
   expect(r === null || L.valid(r)).toBe(true);
 });
 
 test("resize cannot go below the minimum and stays in the grid", () => {
-  const d = L.defaults();
+  const d = L.classic();
   const r = L.place(d, "ai", { x: 0, y: 0, w: 1, h: 1 });
   if (r) { expect(r.ai.w).toBeGreaterThanOrEqual(L.MINS.ai.w); expect(r.ai.h).toBeGreaterThanOrEqual(L.MINS.ai.h); }
   const c = L.clampRect({ x: 60, y: 40, w: 100, h: 100 }, "cpu");
@@ -69,7 +69,7 @@ test("resize cannot go below the minimum and stays in the grid", () => {
 });
 
 test("swap fallback on a packed screen", () => {
-  const d = L.defaults();
+  const d = L.classic();
   const r = L.place(d, "cpu", { x: 38, y: 0, w: 10, h: 7 });   // onto mem, same size, grid full
   expect(r).not.toBeNull();
   expect(L.valid(r)).toBe(true);
@@ -92,7 +92,7 @@ test("randomised moves always leave a legal layout or null", () => {
 });
 
 test("placeNear snaps a half-slot drop on a packed screen to a legal spot", () => {
-  const d = L.defaults();
+  const d = L.classic();
   const exact = L.place(d, "cpu", { x: 21, y: 0, w: 10, h: 7 });
   expect(exact).toBeNull();                       // a half-slot drop cannot be satisfied exactly
   const near = L.placeNear(d, "cpu", { x: 21, y: 0, w: 10, h: 7 }, 8);
@@ -110,7 +110,7 @@ test("sanitize: missing, out-of-bounds, non-numeric, overlapping and too-small s
   expect(L.sanitize(nan)).toEqual(d);
   const extra = L.copy(d); (extra as any).future = { x: 0, y: 0, w: 1, h: 1 };
   expect(L.sanitize(extra)).toEqual(d);                                   // unknown ids are ignored, a valid layout survives
-  const frac = L.copy(d); frac.cpu = { x: 28.2, y: 0.4, w: 9.9, h: 7.1 };
+  const frac = L.copy(d); frac.cpu = { x: 0.2, y: 0.4, w: 16.9, h: 7.1 };
   expect(L.valid(L.sanitize(frac))).toBe(true);
   expect(L.sanitize(5)).toEqual(d); expect(L.sanitize([])).toEqual(d);
 });
@@ -132,13 +132,13 @@ test("placeNear fuzz: the dragged panel lands where asked or nearby, nothing ove
 });
 
 test("an impossible placement is refused (null), never a broken layout", () => {
-  const d = L.defaults();
+  const d = L.classic();
   const r = L.place(d, "ledger", { x: 0, y: 0, w: 48, h: 24 });
   expect(r === null).toBe(true);
 });
 
 test("rectKey: pointer positions inside one cell share a key, so a drag recomputes once per cell, not once per event", () => {
-  const d = L.defaults();
+  const d = L.classic();
   expect(L.rectKey({ x: 4.2, y: 3.1, w: 10, h: 7 }, "cpu")).toBe(L.rectKey({ x: 3.6, y: 2.6, w: 10, h: 7 }, "cpu"));
   expect(L.rectKey({ x: 4.2, y: 3.1, w: 10, h: 7 }, "cpu")).not.toBe(L.rectKey({ x: 5.2, y: 3.1, w: 10, h: 7 }, "cpu"));
   // the key is the clamped rectangle: below the minimum or off the grid gives the same key as the clamp does
@@ -159,7 +159,7 @@ test("rectKey: pointer positions inside one cell share a key, so a drag recomput
 
 test("clampRect guards NaN/undefined inputs and placeNear picks strictly optimal Manhattan distance", () => {
   expect(L.clampRect({ x: NaN, y: NaN, w: NaN, h: NaN }, "cpu")).toEqual({ x: 0, y: 0, w: L.MINS.cpu.w, h: L.MINS.cpu.h });
-  const cur = L.defaults();
+  const cur = L.classic();
   cur.cpu = { x: 28, y: 0, w: 6, h: 5 };
   cur.mem = { x: 38, y: 0, w: 6, h: 5 };
   const target = { x: 18, y: 4, w: 12, h: 7 };
@@ -168,4 +168,32 @@ test("clampRect guards NaN/undefined inputs and placeNear picks strictly optimal
   expect(L.valid(snapped)).toBe(true);
   const dist = Math.abs(snapped.fleet.x - target.x) + Math.abs(snapped.fleet.y - target.y);
   expect(dist).toBeLessThanOrEqual(4);                                                   // (18, 0) at distance 4 beats (16, 7) at distance 5
+});
+
+test("telemetry leads, hosts sit beside sessions, and Classic saves survive", () => {
+  const d = L.defaults();
+  for (const id of ["cpu", "mem", "stg", "gfx"]) expect(d[id].y).toBe(0);
+  expect(d.ai.y).toBe(d.cpu.h);
+  expect(d.fleet.y).toBe(d.ai.y);
+  expect(d.fleet.x).toBe(d.ai.x + d.ai.w);
+  expect(L.sanitize(L.classic())).toEqual(L.classic());
+});
+
+test("switching presets preserves custom layouts and other screens across reload", () => {
+  const model = readFileSync(new URL("../DashModel.qml", import.meta.url), "utf8");
+  const methods = model.slice(model.indexOf("function presetFor"), model.indexOf("Process { id: mkLayoutDir"));
+  let stored = "";
+  const root: any = { layouts: { first: L.classic(), second: L.defaults() }, presets: {} };
+  Object.assign(root, new Function("Layout", "root", "layoutFile", methods +
+    "return { presetFor, layoutFor, selectPreset, commitLayout, resetLayout };")(L, root, { setText: (v: string) => stored = v }));
+  expect(root.layoutFor("first")).toEqual(L.classic());
+  root.resetLayout("first");
+  expect(root.layoutFor("first")).toEqual(L.defaults());
+  root.selectPreset("second", "classic");
+  expect(JSON.parse(stored).screens.first).toEqual(L.classic());
+  expect(JSON.parse(stored).presets).toEqual({ first: "telemetry", second: "classic" });
+  root.selectPreset("first", "saved");
+  expect(root.layoutFor("first")).toEqual(L.classic());
+  root.commitLayout("second", L.defaults());
+  expect(root.presetFor("second")).toBe("saved");
 });

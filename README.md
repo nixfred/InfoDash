@@ -14,16 +14,23 @@
 
 **InfoDash** paints a full live HUD over your [Omarchy](https://omarchy.org) wallpaper: a CPU speedometer with a mini dial for every logical CPU, memory, GPU, and storage gauges, USB PCI topology, network and PCIe links, PipeWire routing, your tailnet fleet, a live system ledger with real-time transparency, and the **AI coding sessions** running on this machine or on any tailnet host you can ssh to. One key (`SUPER + D`) hides your apps behind the real desktop; another key (`SUPER + I`) shows or hides the HUD panels independently.
 
-![InfoDash 0.2.9 on the Star Trek skin](docs/infodash-startrek.jpg)
+![InfoDash 2.0, Vector with sample data](docs/infodash-vector.png)
 
-> **Colours always follow your Omarchy theme.** Skins change the frame geometry, typography, ornaments, and gauge style. They never pick a colour, so every theme switch restyles the whole dashboard automatically. Every screenshot on this page is a real capture from the running plugin in a clean Omarchy VM.
+> **Colours always follow your Omarchy theme.** Skins change the frame geometry, typography, ornaments, and gauge style. They never pick a colour, so every theme switch restyles the whole dashboard automatically. The 2.0 preview uses Qt software rendering with illustrative data. The original skin gallery shows the earlier Omarchy VM captures.
 
 ---
 
-## What's new in 0.2.9
+## What's new in 2.0
+
+- CPU, memory, storage and graphics share the top row. The header shows active and blocked sessions, online hosts and transfer rates.
+- Select a fleet host to inspect its sessions alongside it. Scroll within the session list to reach every agent.
+- Open **SKIN** and select **TELEMETRY** for the new arrangement, **CLASSIC** for the original or **SAVED** for your per-monitor layout. Dragging a panel updates the saved layout.
+- Five more skins bring the total to fourteen. New installations start with Vector. Existing preferences carry over.
+
+## Earlier improvements
 
 - **Low-CPU live rendering:** Replaced 120 Hz infinite QML opacity animations with low-frequency timers gated on `liveVisible` (automatically paused when hidden, fullscreen-occluded, or when the overlay is closed), and replaced deprecated `Qt.btoa()` with a pure-JS base64 encoder.
-- **Real-time transparency & Show Desktop:** Live `TRANSPARENCY` slider (`0%` to `100%`) in the bottom System Ledger works across all nine skins over static or live video wallpapers, paired with system-wide `SUPER + D` (`hypr/show-desktop.lua`, updated for Hyprland 0.57 Sol2 `userdata` objects and per-monitor pinned windows).
+- **Real-time transparency & Show Desktop:** Live `TRANSPARENCY` slider (`0%` to `100%`) in the bottom System Ledger works across all fourteen skins over static or live video wallpapers, paired with system-wide `SUPER + D` (`hypr/show-desktop.lua`, updated for Hyprland 0.57 Sol2 `userdata` objects and per-monitor pinned windows).
 - **Zero-wake hardware & accurate topology:** Both GPU and PCIe collectors check `power/runtime_status` before reading sensors or link attributes so sleeping laptop discrete GPUs stay asleep, mixed multi-NVIDIA hosts query only awake slots via `-i`, and USB controller PCI slots resolve cleanly with real `lspci` controller names.
 - **Resilient remote AI sessions:** Strict `##NOW..##END` framing and monotonic stdout/stderr sequencing preserve last-seen sessions under `LINK LOST` on SSH drops or timeouts, with `exec timeout` process-group cleanup and improved `herdr` click-to-jump window matching.
 - **Responsive zero-clipping layouts (1080p to 5K):** `SYSTEM LEDGER`, `MEMORY`, `STORAGE`, and `DEVICE BAY` adapt cleanly up to `fontScale: 1.5` with zero page scrolling and zero clipping.
@@ -35,7 +42,7 @@
 
 | Feature | Details |
 |---|---|
-| **Nine theme-driven skins** | Star Trek (default), Cyberpunk, Steampunk, Art Deco, 8-bit, Blueprint, Nostromo, Cassette, Diesel. One chip in the header switches them. |
+| **Fourteen theme-driven skins** | Vector (default), Orbit, Metro, Press, Pulse, Star Trek, Cyberpunk, Steampunk, Art Deco, 8-bit, Blueprint, Nostromo, Cassette, Diesel. One chip in the header switches them. |
 | **CPU speedometers** | One large needle speedometer for total load (with temperature and average clock below it) plus one mini dial per logical CPU. Rows stay full with no orphans, and anything above 85% turns red. |
 | **Drag-and-snap layout** | Hold `CTRL`, drag a panel to move it, or drag an edge/corner to resize it. Snaps to a 48 x 24 grid while neighbours slide out of the way. Saved per monitor. |
 | **AI sessions on any host** | Live Claude Code, Codex, OpenCode, Antigravity (`agy`), and other coding agent sessions with status, title, model, and last assistant message. Switch to any tailnet machine from the `HOST` picker. |
@@ -48,13 +55,18 @@
 
 ---
 
-## The nine skins
+## The fourteen skins
 
 ![All nine InfoDash 0.2.9 skins](docs/infodash-skins.jpg)
 
 | Skin | Look |
 |---|---|
-| **Star Trek** (default) | LCARS elbows and pills, ring gauges |
+| **Vector** (default) | Numbered racing tabs, split markers and arc gauges |
+| **Orbit** | Orbital paths, round frames and ring gauges |
+| **Metro** | Station markers, transit lines and block meters |
+| **Press** | Serif headlines, double rules and analog needles |
+| **Pulse** | Waveform markings, fan dials and stepped histories |
+| **Star Trek** | LCARS elbows and pills, ring gauges |
 | **Cyberpunk** | Chamfered corners, hazard stripes, arc gauges |
 | **Steampunk** | Riveted plates, gear banner, needle gauges |
 | **Art Deco** | Stepped corners, sunburst, fan gauges |
@@ -150,9 +162,9 @@ InfoDash renders whatever tools are available and gracefully skips the rest.
 
 ### The layout grid
 
-Panels live on a 48 x 24 cell grid. Move one onto another and neighbours slide aside; resize one and adjacent panels make room. The default arrangement:
+Panels live on a 48 x 24 cell grid. Move one onto another and neighbours slide aside; resize one and adjacent panels make room. The Classic arrangement is shown below.
 
-![The 48 x 24 grid with the default panel layout](docs/layout-grid.svg)
+![The 48 x 24 grid with the Classic panel layout](docs/layout-grid.svg)
 
 Layouts are stored per monitor name (`layout.json`) and shared across every skin, so switching skins never scrambles your desk.
 
@@ -198,7 +210,7 @@ Stored in `~/.config/omarchy/infodash/settings.json` (written by the UI; delete 
 
 | Key | Meaning |
 |---|---|
-| `skin` | One of `startrek`, `cyberpunk`, `steampunk`, `deco`, `8bit`, `blueprint`, `nostromo`, `cassette`, `diesel` |
+| `skin` | One of `vector`, `orbit`, `metro`, `press`, `pulse`, `startrek`, `cyberpunk`, `steampunk`, `deco`, `8bit`, `blueprint`, `nostromo`, `cassette`, `diesel` |
 | `fontScale` | InfoDash text and UI scale (`0.8` to `1.5`, default `1.0`) |
 | `transparency` | Live HUD transparency over wallpaper (`0.0` opaque to `1.0` clear, default `0.65`) |
 | `aiHost` | Tailnet host watched by the AI panel (empty string means this machine) |
@@ -217,7 +229,7 @@ Every control is scriptable via `omarchy-shell infodash <command>`:
 | `toggleDashboard` | Show or hide the HUD panels |
 | `setDashboardVisible <on/off>` / `getDashboardVisible` | Set or read panel visibility |
 | `setSkin <id>` / `getSkin` | Choose or read the active skin |
-| `cycleSkin` / `prevSkin` | Step forward or backward through all nine skins |
+| `cycleSkin` / `prevSkin` | Step forward or backward through all fourteen skins |
 | `listSkins` | Return all skins and descriptions as JSON |
 | `setFontScale <0.8-1.5>` / `getFontScale` | Set or read InfoDash text scale |
 | `setTransparency <0.0-1.0>` / `getTransparency` | Set or read live HUD transparency |
@@ -251,7 +263,7 @@ flowchart LR
 | `Infodash.qml`, `Overlay.qml` | Wallpaper-layer service (`clonedFrom: omarchy.background`), theme-transition hooks, summonable overlay, and IPC handlers |
 | `DashModel.qml`, `DashView.qml` | Shared reactive state store, settings/layout persistence, AI scan orchestration, and the 10-panel HUD stage |
 | `Layout.js`, `Ai.js`, `Hud.js`, `Skins.js`, `bar-insets.js` | Pure JS modules (unit-tested with `bun test`) for the 48 x 24 grid engine, AI parsing/window matching, formatting, skin registry, and bar insets |
-| `Skin*.qml`, `SkinPicker.qml`, `HudPanel.qml`, `HudSlider.qml` | Nine theme-tinted skin frames, skin picker strip, animated panel chrome, and real-time transparency slider |
+| `Skin*.qml`, `SkinPicker.qml`, `HudPanel.qml`, `HudSlider.qml` | Fourteen theme-driven styles, skin picker strip, animated panel chrome, and real-time transparency slider |
 | `Speedometer.qml`, `CoreCluster.qml`, `Gauge.qml`, `Spark.qml`, `UsbBay.qml` | Canvas dials, per-core CPU cluster, sparklines, and USB topology view |
 | `collector.ts`, `fleet.ts`, `power.ts` | Read-only `bun` telemetry collector, tailnet peer sorting/filtering, and D-Bus power-profile query |
 | `scan.sh` | Portable POSIX sh agent/herdr/transcript scanner run locally or piped over `ssh` |

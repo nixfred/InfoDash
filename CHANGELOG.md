@@ -2,6 +2,12 @@
 
 All notable changes to InfoDash are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [2.0.0] - 2026-12-17
+
+- Live system telemetry leads the new layout. Sessions scroll independently beside the fleet. The header summarizes current activity.
+- Choose Vector, Orbit, Metro, Press or Pulse alongside the original nine skins. Existing skin preferences still apply.
+- The layout picker offers Telemetry and Classic per screen. Saved layouts remain available.
+
 ## [0.3.1] - 2026-12-17
 
 ### Fixed

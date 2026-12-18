@@ -13,8 +13,23 @@ var MINS = {
   pw: { w: 12, h: 4 }, np: { w: 12, h: 4 }, ledger: { w: 16, h: 3 }
 }
 
-// The default arrangement (reproduces the original hand-built dashboard exactly).
+// Telemetry, sessions and their hosts, I/O, then a fixed control strip.
 function defaults() {
+  return {
+    cpu:    { x: 0,  y: 0,  w: 17, h: 7 },
+    mem:    { x: 17, y: 0,  w: 11, h: 7 },
+    stg:    { x: 28, y: 0,  w: 11, h: 7 },
+    gfx:    { x: 39, y: 0,  w: 9,  h: 7 },
+    ai:     { x: 0,  y: 7,  w: 24, h: 7 },
+    fleet:  { x: 24, y: 7,  w: 10, h: 7 },
+    usb:    { x: 34, y: 7,  w: 14, h: 7 },
+    np:     { x: 0,  y: 14, w: 24, h: 6 },
+    pw:     { x: 24, y: 14, w: 24, h: 6 },
+    ledger: { x: 0,  y: 20, w: 48, h: 4 }
+  }
+}
+
+function classic() {
   return {
     ai:     { x: 0,  y: 0,  w: 16, h: 14 },     // agent sessions grow without bound, so they get the big slot
     fleet:  { x: 16, y: 0,  w: 12, h: 7 },

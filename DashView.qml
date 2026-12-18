@@ -225,7 +225,7 @@ Item {
 
     // ---- header ----------------------------------------------------------------
     readonly property real hH: Math.round(58 * view.baseU)
-    T { id: titleText; x: Math.round(8 * view.baseU); y: Math.round(4 * view.baseU); text: "INFODASH"; sz: 30; u: view.baseU; mono: view.mono; c: view.ink; font.letterSpacing: 9 * view.baseU; elide: Text.ElideNone }
+    T { id: titleText; x: Math.round(8 * view.baseU); y: Math.round(4 * view.baseU); text: "INFODASH  /  2.0"; font.bold: true; sz: 25; u: view.baseU; mono: view.mono; c: view.ink; font.letterSpacing: 3 * view.baseU; elide: Text.ElideNone }
     // brand line: "by @nixfred" + mark opens nixfred.com, the repo address opens the project page
     Item {
       id: brand
@@ -263,11 +263,36 @@ Item {
       x: screenLabel.x + screenLabel.implicitWidth + Math.round(18 * view.baseU); y: Math.round(18 * view.baseU); z: 100
       v: view
     }
+    Row {
+      id: summary
+      x: picker.x + picker.width + 32 * view.baseU
+      visible: stage.width - x >= 940 * view.baseU
+      y: 6 * view.baseU
+      Repeater {
+        model: ["WORKING", "BLOCKED", "FLEET UP", "RECEIVE", "TRANSMIT"]
+        Item {
+          required property int index
+          required property string modelData
+          width: 108 * view.baseU; height: 44 * view.baseU
+          readonly property int blocked: view.ai.filter(function(r) { return r.status === "blocked" }).length
+          Rectangle { width: 2; height: parent.height; color: Hud.rgba(view.line, 0.38) }
+          T { x: 10 * view.baseU; text: modelData; sz: 9; u: view.baseU; mono: view.mono; c: view.ink; font.letterSpacing: view.baseU }
+          T {
+            x: 10 * view.baseU; y: 15 * view.baseU; width: parent.width - x - 2
+            text: index < 2 ? (!view.aiReady || view.aiStale || view.aiError ? "--" : String(index ? parent.blocked : Ai.working(view.ai))) :
+                  index === 2 ? view.fleet.filter(function(r) { return r.online }).length + "/" + view.fleet.length :
+                  view.s.net ? Hud.fmtRate(index === 3 ? view.net.rxRate : view.net.txRate) : "--"
+            sz: index < 3 ? 19 : 14; u: view.baseU; mono: view.mono; font.bold: true
+            c: index === 1 && parent.blocked ? view.danger : index < 3 ? view.accent : view.cyan
+          }
+        }
+      }
+    }
     Column {
-      anchors.right: parent.right
-      spacing: Math.round(2 * view.baseU)
-      T { anchors.right: parent.right; text: "HOST   " + String(view.s.host || "--").toUpperCase() + "     UPTIME   " + Hud.fmtUptime(view.s.uptimeSec); sz: 13; u: view.baseU; mono: view.mono; c: view.ink; font.letterSpacing: 2 * view.baseU; width: Math.max(0, stage.width - picker.x - picker.width - Math.round(24 * view.baseU)); horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft }
-      T { anchors.right: parent.right; text: (view.activeWinTitle !== "" ? view.activeWinTitle + "   ·   " : "") + (view.desk && view.desk.error !== "" ? view.desk.error : (view.desk && view.desk.ready ? ((view.desk.nowMs - view.s.ts < 8000 ? "LIVE  " : "UPDATING  ") + new Date(view.s.ts).toLocaleTimeString(Qt.locale(), "HH:mm:ss")) : "COLLECTING...")); sz: 9.5; u: view.baseU; mono: view.mono; c: view.desk && view.desk.error !== "" ? view.danger : view.dim; width: Math.max(0, stage.width - picker.x - picker.width - Math.round(24 * view.baseU)); horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft }
+      anchors.right: parent.right; y: 9 * view.baseU
+      spacing: Math.round(5 * view.baseU)
+      T { anchors.right: parent.right; text: "HOST   " + String(view.s.host || "--").toUpperCase() + "     UPTIME   " + Hud.fmtUptime(view.s.uptimeSec); sz: 13; u: view.baseU; mono: view.mono; c: view.ink; font.letterSpacing: 2 * view.baseU; width: Math.max(0, stage.width - (summary.visible ? summary.x + summary.width : picker.x + picker.width) - Math.round(24 * view.baseU)); horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft }
+      T { anchors.right: parent.right; text: (view.activeWinTitle !== "" ? view.activeWinTitle + "   ·   " : "") + (view.desk && view.desk.error !== "" ? view.desk.error : (view.desk && view.desk.ready ? ((view.desk.nowMs - view.s.ts < 8000 ? "LIVE  " : "UPDATING  ") + new Date(view.s.ts).toLocaleTimeString(Qt.locale(), "HH:mm:ss")) : "COLLECTING...")); sz: 9.5; u: view.baseU; mono: view.mono; c: view.desk && view.desk.error !== "" ? view.danger : view.dim; width: Math.max(0, stage.width - (summary.visible ? summary.x + summary.width : picker.x + picker.width) - Math.round(24 * view.baseU)); horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft }
     }
 
     // ---- grid geometry: Layout.COLS x Layout.ROWS cells under the header ----------
@@ -276,9 +301,9 @@ Item {
     readonly property real cellH: (height - gridTop + view.gap) / Layout.ROWS
     function px(r) { return { x: r.x * cellW, y: gridTop + r.y * cellH, w: r.w * cellW - view.gap, h: r.h * cellH - view.gap } }
 
-    // ---- row 1: USB bay | fleet + AI | telemetry ---------------------------------
+    // ---- panels: grid positions come from Layout ---------------------------------
     HudPanel {
-      v: view; title: "DEVICE BAY // USB TOPOLOGY"; tag: view.usb.controllers.length + " HOST"
+      v: view; title: "USB TOPOLOGY"; tag: view.usb.controllers.length + " HOST"
       slot: "usb"; animate: view.dragId !== slot; z: view.dragId === slot ? 50 : 1; opacity: view.dragId === slot ? 0.88 : 1
       x: view.rect(slot).x; y: view.rect(slot).y; width: view.rect(slot).w; height: view.rect(slot).h
       UsbBay { anchors.fill: parent; v: view; controllers: view.usb.controllers }
@@ -286,7 +311,7 @@ Item {
 
     HudPanel {
       id: fleetPanel
-      v: view; title: "FLEET // TAILNET"; tag: view.fleet.filter(function(f) { return f.online }).length + "/" + view.fleet.length + " UP"
+      v: view; title: "FLEET"; tag: view.fleet.filter(function(f) { return f.online }).length + "/" + view.fleet.length + " UP"
       slot: "fleet"; animate: view.dragId !== slot; z: view.dragId === slot ? 50 : 1; opacity: view.dragId === slot ? 0.88 : 1
       x: view.rect(slot).x; y: view.rect(slot).y; width: view.rect(slot).w; height: view.rect(slot).h
       readonly property real rowH: Math.round(21 * view.u)
@@ -331,10 +356,10 @@ Item {
       tag: (view.aiHost !== "" ? view.aiHost.toUpperCase() + " \u00B7 " : "") + (view.aiStale ? "LINK LOST" : (Ai.working(view.ai) > 0 ? Ai.working(view.ai) + " WORKING \u00B7 " : "") + view.ai.length + " LIVE")
       slot: "ai"; animate: view.dragId !== slot; z: view.dragId === slot ? 50 : 1; opacity: view.dragId === slot ? 0.88 : 1
       x: view.rect(slot).x; y: view.rect(slot).y; width: view.rect(slot).w; height: view.rect(slot).h
-      readonly property real rowH: Math.round(62 * view.u)
+      readonly property bool dense: bodyItem.height - headH < 120 * view.u
+      readonly property real rowH: Math.round((dense ? 48 : 60) * view.u)
       readonly property real headH: hostChip.height + Math.round(8 * view.u)
-      readonly property real moreH: Math.round(16 * view.u)
-      readonly property int fit: Math.max(0, Math.floor((bodyItem.height - headH - moreH) / rowH))
+      readonly property int columns: bodyItem.width >= 580 * view.u ? 2 : 1
       HudButton {
         id: hostChip
         v: view; sz: 9
@@ -350,22 +375,29 @@ Item {
         text: "LINK LOST \u00B7 LAST SEEN " + Ai.ago(view.aiStaleSec) + " AGO \u00B7 SHOWING LAST KNOWN STATE"
         sz: 9; u: view.u; mono: view.mono; c: view.danger; font.bold: true; font.letterSpacing: 0.6 * view.u
       }
-      Column {
-        y: aiPanel.headH
-        width: parent.width
-        Repeater {
-          model: Math.min(view.ai.length, aiPanel.fit)
-          delegate: Item {
+      GridView {
+        id: sessionList
+        y: aiPanel.headH; width: parent.width
+        readonly property real available: Math.max(0, parent.height - y)
+        readonly property int rows: Math.max(1, Math.floor(available / aiPanel.rowH))
+        height: available
+        snapMode: GridView.SnapToRow
+        model: view.ai.length
+        clip: true; boundsBehavior: Flickable.StopAtBounds
+        cellWidth: width / aiPanel.columns; cellHeight: Math.max(aiPanel.rowH, available / rows)
+        onCountChanged: if (contentY > Math.max(0, contentHeight - height)) positionViewAtEnd()
+        Connections { target: view; function onAiHostChanged() { sessionList.positionViewAtBeginning() } }
+        delegate: Item {
             id: rowItem
             required property int index
             readonly property var row: view.ai[index] || ({ kind: "", ws: "", project: "", status: "unknown", title: "", text: "", agent: "", model: "", cwd: "", provider: "", pid: 0, paneId: "", activeSec: -1, ageSec: 0 })
             readonly property bool herdr: row.kind === "herdr"
-            width: parent.width; height: aiPanel.rowH
-            Rectangle { anchors.fill: parent; anchors.bottomMargin: 2; color: rowMa.pressed ? Hud.rgba(view.accent, 0.24) : (rowMa.containsMouse ? Hud.rgba(view.accent, 0.11) : "transparent") }
+            width: Math.max(0, sessionList.cellWidth - 12 * view.u); height: sessionList.cellHeight
+            Rectangle { anchors.fill: parent; anchors.bottomMargin: 2; color: rowMa.pressed ? Hud.rgba(view.accent, 0.24) : (rowMa.containsMouse ? Hud.rgba(view.accent, 0.11) : Hud.rgba(view.statusColor(row.status), view.aiStale ? 0 : 0.045)) }
             Rectangle { y: parent.height - 1; width: parent.width; height: 1; color: Hud.rgba(view.line, 0.18) }
-            Rectangle {   // status dot, pulsing while the agent works (low-freq timer avoids 120Hz 5K2K vsync repaints)
+            Rectangle {   // status rail, pulsing while the agent works (low-freq timer avoids 120Hz 5K2K vsync repaints)
               id: statusDot
-              x: Math.round(3 * view.u); y: Math.round(7 * view.u); width: Math.round(8 * view.u); height: width; radius: width / 2
+              x: Math.round(4 * view.u); y: Math.round(6 * view.u); width: Math.max(2, Math.round(3 * view.u)); height: parent.height - 2 * y; radius: 1
               color: rowItem.herdr ? view.statusColor(row.status) : "transparent"
               border.width: 1; border.color: rowItem.herdr ? view.statusColor(row.status) : view.dim
               readonly property bool pulsing: rowItem.herdr && row.status === "working" && !view.aiStale && view.liveVisible
@@ -381,7 +413,7 @@ Item {
               }
             }
             // line 1: workspace (or folder) and, right, status and how long ago it was active
-            T { id: aiStatusT; anchors.right: parent.right; y: Math.round(3 * view.u); width: Math.min(implicitWidth, parent.width * 0.45); horizontalAlignment: Text.AlignRight
+            T { id: aiStatusT; anchors.right: parent.right; anchors.rightMargin: 5 * view.u; y: Math.round(3 * view.u); width: Math.min(implicitWidth, parent.width * 0.45); horizontalAlignment: Text.AlignRight
                 text: rowItem.herdr ? ((view.aiStale ? "LAST SEEN  " : "") + String(row.status).toUpperCase() + (row.activeSec >= 0 ? "  \u00B7  " + Ai.ago(row.activeSec) : ""))
                                     : ("NOT IN HERDR  \u00B7  " + Ai.ago(row.ageSec))
                 sz: 9; u: view.u; mono: view.mono; c: rowItem.herdr ? view.statusColor(row.status) : view.dim; font.letterSpacing: 0.8 * view.u }
@@ -389,12 +421,12 @@ Item {
                 text: String(rowItem.herdr ? row.ws : row.project).toUpperCase(); sz: 11; u: view.u; mono: view.mono; c: view.ink; font.bold: true }
             // line 2: the session's own title
             T { x: Math.round(18 * view.u); y: Math.round(18 * view.u); width: Math.max(0, parent.width - Math.round(18 * view.u))
-                text: rowItem.herdr ? row.title : (row.provider + "  pid " + row.pid); sz: 10; u: view.u; mono: view.mono; c: view.ink }
+                text: rowItem.herdr ? row.title + (aiPanel.dense ? "  ·  " + row.agent + " " + row.model : "") : (row.provider + "  pid " + row.pid); sz: 10; u: view.u; mono: view.mono; c: view.ink }
             // line 3: what the agent said last
             T { x: Math.round(18 * view.u); y: Math.round(33 * view.u); width: Math.max(0, parent.width - Math.round(18 * view.u))
                 text: rowItem.herdr ? row.text : Ai.homeShort(row.cwd); sz: 9; u: view.u; mono: view.mono; c: view.dim }
             // line 4: agent, model, folder
-            T { x: Math.round(18 * view.u); y: Math.round(47 * view.u); width: Math.max(0, parent.width - Math.round(18 * view.u))
+            T { visible: !aiPanel.dense; x: Math.round(18 * view.u); y: Math.round(47 * view.u); width: Math.max(0, parent.width - Math.round(18 * view.u))
                 text: rowItem.herdr ? row.agent + (row.model !== "" ? "  \u00B7  " + row.model : "") + "  \u00B7  " + Ai.homeShort(row.cwd) : ""
                 sz: 8.5; u: view.u; mono: view.mono; c: view.ink }
             MouseArea {
@@ -406,9 +438,17 @@ Item {
               onPressed: function(m) { if (m.modifiers & Qt.ControlModifier) m.accepted = false }
               onClicked: function(m) { if (!(m.modifiers & Qt.ControlModifier)) view.desk.focusAiPane(row.paneId) }
             }
-          }
         }
-        T { visible: view.ai.length > aiPanel.fit; height: aiPanel.moreH; width: parent.width; text: "+" + (view.ai.length - aiPanel.fit) + " more sessions"; sz: 9; u: view.u; mono: view.mono; c: view.dim; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter }
+      }
+      Rectangle {
+        anchors.right: parent.right; width: Math.max(3, 3 * view.u)
+        visible: sessionList.contentHeight > sessionList.height
+        y: sessionList.y + sessionList.visibleArea.yPosition * sessionList.height
+        height: sessionList.height * sessionList.visibleArea.heightRatio
+        color: view.accent; radius: width / 2
+      }
+      Column {
+        y: aiPanel.headH; width: parent.width
         T { visible: view.aiReady && view.ai.length === 0 && view.aiError === ""; text: view.aiHost === "" ? "no agent sessions running" : "no agent sessions on " + view.aiHost; sz: 10; u: view.u; mono: view.mono; c: view.dim }
         T { visible: !view.aiReady; text: view.aiHost === "" ? "scanning..." : "connecting to " + view.aiHost + "..."; sz: 10; u: view.u; mono: view.mono; c: view.dim }
         T { visible: view.aiError !== ""; width: parent.width; text: view.aiError; sz: 10; u: view.u; mono: view.mono; c: view.danger; wrapMode: Text.Wrap; elide: Text.ElideNone }
@@ -434,7 +474,7 @@ Item {
         id: cpuRight
         x: cpuG.width + Math.round(10 * view.u); width: Math.max(0, parent.width - x); height: parent.height
         readonly property bool showSpark: height >= Math.round(92 * view.u)
-        readonly property real sparkH: showSpark ? Math.round(24 * view.u) : 0
+        readonly property real sparkH: showSpark ? Math.round(Math.min(44 * view.u, height * 0.18)) : 0
         T { id: cpuCount; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: (view.cpu.cores || "--") + " CORES \u00b7 " + (view.cpu.threads || "--") + " CPUS"; sz: 9; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1 * view.u }
         CoreCluster {
           v: view; width: parent.width
@@ -480,7 +520,7 @@ Item {
           anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
           spacing: Math.round(2 * view.u)
           T { width: parent.width; text: "USED GB " + (view.hist.memGB.length * 2) + "S"; sz: 9; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1 * view.u }
-          Spark { v: view; width: parent.width; height: Math.max(6, Math.min(Math.round(34 * view.u), memRight.sparkAvail)); values: view.hist.memGB }
+          Spark { v: view; width: parent.width; height: Math.max(6, Math.min(Math.round(50 * view.u), memRight.sparkAvail)); values: view.hist.memGB }
         }
       }
     }
@@ -488,10 +528,10 @@ Item {
     // GRAPHICS
     HudPanel {
       id: gfx
-      v: view; title: "GRAPHICS"; tag: view.gpus.length + " ADAPTER"
+      v: view; title: "GRAPHICS"; tag: view.gpus.length + (view.gpus.length === 1 ? " GPU" : " GPUS")
       slot: "gfx"; animate: view.dragId !== slot; z: view.dragId === slot ? 50 : 1; opacity: view.dragId === slot ? 0.88 : 1
       x: view.rect(slot).x; y: view.rect(slot).y; width: view.rect(slot).w; height: view.rect(slot).h
-      readonly property real rowH: Math.round(52 * view.u)
+      readonly property real rowH: Math.round((bodyItem.height >= 146 * view.u && view.gpus.length <= 2 ? 72 : 52) * view.u)
       readonly property real moreH: Math.round(16 * view.u)
       readonly property int rawFit: Math.max(0, Math.floor(bodyItem.height / rowH))
       readonly property int fit: view.gpus.length > rawFit ? Math.max(0, Math.floor((bodyItem.height - moreH) / rowH)) : rawFit
@@ -503,6 +543,19 @@ Item {
             width: parent.width; height: gfx.rowH
             Rectangle { x: 0; y: Math.round(6 * view.u); width: Math.round(26 * view.u); height: width; color: "transparent"; border.width: 1; border.color: view.accent
               Rectangle { anchors.centerIn: parent; width: parent.width * 0.5; height: width; color: Hud.rgba(view.accent, 0.35) } }
+            Row {
+              x: 38 * view.u; y: 43 * view.u
+              width: Math.max(0, parent.width - x); spacing: 2 * view.u
+              visible: gfx.rowH > 60 * view.u && modelData.loadPct != null
+              property real load: modelData.loadPct || 0
+              Repeater {
+                model: 24
+                Rectangle {
+                  width: Math.max(1, (parent.width - 23 * parent.spacing) / 24); height: 7 * view.u
+                  color: index < Math.round(parent.load * 0.24) ? (index > 20 ? view.danger : view.accent) : Hud.rgba(view.line, 0.2)
+                }
+              }
+            }
             T { id: gfxRole; anchors.right: parent.right; y: Math.round(5 * view.u); width: Math.min(implicitWidth, parent.width * 0.35); horizontalAlignment: Text.AlignRight; text: modelData.primary ? "PRIMARY" : "SECONDARY"; sz: 9; u: view.u; mono: view.mono; c: modelData.primary ? view.ok : view.accent }
             T { anchors { left: parent.left; leftMargin: Math.round(38 * view.u); right: gfxRole.left; rightMargin: Math.round(6 * view.u) } y: Math.round(4 * view.u); text: modelData.name; sz: 12; u: view.u; mono: view.mono; c: view.ink }
             T { x: Math.round(38 * view.u); y: Math.round(24 * view.u); width: Math.max(0, parent.width - x)
@@ -566,21 +619,21 @@ Item {
       readonly property real rowH: Math.round(18 * view.u)
       readonly property real footH: bodyItem.height > Math.round(120 * view.u) ? Math.round(52 * view.u) : 0
       readonly property int fit: Math.max(0, Math.floor((bodyItem.height - Math.round(24 * view.u) - Math.round(20 * view.u) - footH) / rowH))
-      readonly property var cols: [0.07, 0.4, 0.09, 0.15, 0.05, 0.08, 0.16]
-      function cells(x) { return [x.id, x.node, x.bus, x.fmt, x.ch, x.rate, x.state + (x.isDefault ? " ◆" : "")] }
+      readonly property var cols: [0.08, 0.31, 0.1, 0.14, 0.07, 0.11, 0.19]
+      function cells(x) { return [x.id, x.node, x.bus, x.fmt, x.ch, x.rate, (x.state === "RUNNING" ? "LIVE" : x.state) + (x.isDefault ? " ◆" : "")] }
       function colors(x) { return [view.dim, view.ink, view.dim, view.dim, view.dim, view.dim, x.state === "RUNNING" ? view.ok : (x.state === "IDLE" ? view.accent : view.dim)] }
       Row {
         width: parent.width; spacing: Math.round(14 * view.u)
         Column {
           width: (parent.width - parent.spacing) / 2
           T { width: parent.width; text: "SINKS  " + view.audio.sinks.length; sz: 10; u: view.u; mono: view.mono; c: view.ink; font.letterSpacing: 1.5 * view.u }
-          TableRow { v: view; width: parent.width; head: true; fr: pw.cols; cells: ["ID", "NODE", "BUS", "FMT", "CH", "RATE", "STATE"] }
+          TableRow { v: view; width: parent.width; head: true; fr: pw.cols; cells: ["ID", "NODE", "BUS", "FMT", "CH", "Hz", "STATE"] }
           Repeater { model: view.audio.sinks.slice(0, pw.fit); TableRow { v: view; width: parent.width; fr: pw.cols; cells: pw.cells(modelData); colors: pw.colors(modelData) } }
         }
         Column {
           width: (parent.width - parent.spacing) / 2
           T { width: parent.width; text: "SOURCES  " + view.audio.sources.length + " + " + (view.audio.monitors || 0) + " MONITOR TAPS"; sz: 10; u: view.u; mono: view.mono; c: view.ink; font.letterSpacing: 1.5 * view.u }
-          TableRow { v: view; width: parent.width; head: true; fr: pw.cols; cells: ["ID", "NODE", "BUS", "FMT", "CH", "RATE", "STATE"] }
+          TableRow { v: view; width: parent.width; head: true; fr: pw.cols; cells: ["ID", "NODE", "BUS", "FMT", "CH", "Hz", "STATE"] }
           Repeater { model: view.audio.sources.slice(0, pw.fit); TableRow { v: view; width: parent.width; fr: pw.cols; cells: pw.cells(modelData); colors: pw.colors(modelData) } }
         }
       }
@@ -605,18 +658,18 @@ Item {
       readonly property bool showNetSpark: bodyItem.height > Math.round(135 * view.u)
       readonly property real footH: bodyItem.height > Math.round(100 * view.u) ? Math.round((showNetSpark ? 60 : 40) * view.u) : 0
       readonly property int fit: Math.max(0, Math.floor((bodyItem.height - Math.round(22 * view.u) - footH) / rowH))
-      readonly property var netCols: [0.24, 0.1, 0.3, 0.18, 0.18]
+      readonly property var netCols: [0.18, 0.13, 0.27, 0.21, 0.21]
       Row {
         width: parent.width; height: parent.height; spacing: Math.round(14 * view.u)
         Item {
           width: (parent.width - parent.spacing) * 0.5; height: parent.height
           Column {
             width: parent.width
-            TableRow { v: view; width: parent.width; head: true; fr: np.netCols; cells: ["INTERFACE", "STATE", "ADDRESS", "RX/S", "TX/S"] }
+            TableRow { v: view; width: parent.width; head: true; fr: np.netCols; cells: ["LINK", "STATE", "ADDRESS", "RX", "TX"] }
             Repeater {
               model: view.net.ifaces.slice(0, np.fit)
               TableRow { v: view; width: parent.width; fr: np.netCols
-                cells: [modelData.name, modelData.state, modelData.addr, Hud.fmtRate(modelData.rxRate), Hud.fmtRate(modelData.txRate)]
+                cells: [modelData.name, modelData.state, modelData.addr, Hud.fmtRate(modelData.rxRate).replace(" ", ""), Hud.fmtRate(modelData.txRate).replace(" ", "")]
                 colors: [view.ink, modelData.state === "UP" ? view.ok : view.dim, view.ink, view.dim, view.dim] }
             }
           }
@@ -624,7 +677,11 @@ Item {
             visible: np.footH > 0
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
             spacing: Math.round(2 * view.u)
-            Spark { visible: np.bodyItem.height > Math.round(135 * view.u); v: view; width: parent.width; height: Math.round(18 * view.u); values: view.hist.netBps || [] }
+            Spark {
+              visible: np.showNetSpark; v: view; width: parent.width
+              height: Math.max(12 * view.u, Math.min(56 * view.u, np.bodyItem.height - (Math.min(view.net.ifaces.length, np.fit) + 1) * np.rowH - 42 * view.u))
+              values: view.hist.netBps || []; lo: 0
+            }
             T { width: parent.width; sz: 10; u: view.u; mono: view.mono; c: view.dim; text: "since boot  rx " + Hud.fmtBytes(view.net.rxBytes) + "  tx " + Hud.fmtBytes(view.net.txBytes) }
             T { width: parent.width; sz: 10; u: view.u; mono: view.mono; c: view.dim; text: "rate " + Hud.fmtRate(view.net.rxRate) + " rx  ·  " + Hud.fmtRate(view.net.txRate) + " tx" }
           }
@@ -674,7 +731,7 @@ Item {
       readonly property real colGap: compactH ? Math.max(1, Math.round(2 * view.u)) : Math.round(4 * view.u)
       readonly property real btnH: Math.max(16, Math.min(Math.round(24 * view.u), compactH ? Math.floor(bh - Math.round(22 * view.u)) : Math.round(24 * view.u)))
       readonly property real stackBtnH: Math.max(16, Math.min(Math.round(24 * view.u), Math.floor((bh - Math.round(18 * view.u)) / 2)))
-      readonly property bool narrowPower: (bw * 0.245) < Math.round(290 * view.u)
+      readonly property bool narrowPower: (bw * 0.245) < Math.round(350 * view.u)
       readonly property var profiles: ["power-saver", "balanced", "performance"]
 
       // THEME

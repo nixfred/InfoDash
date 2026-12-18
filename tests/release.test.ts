@@ -51,7 +51,7 @@ test("click-to-jump runs through the wrappers and splitter that are tested in Ai
 
 test("every skin panel frame uses live panelAlpha and supports tagAlert danger tinting", () => {
   const skins = qmlFiles.filter((f) => /^Skin(?!Picker|Rivet)/.test(f));
-  expect(skins.length).toBe(9);
+  expect(skins).toContain("SkinSeries.qml");
   for (const s of skins) {
     const src = read(s);
     expect(src).toContain("panelAlpha");
@@ -83,7 +83,9 @@ test("real-time transparency slider lives in the bottom System Ledger and wires 
 test("Skins.js registry is valid, cycles cleanly, falls back on unknown IDs, and every frame file exists", () => {
   const src = read("Skins.js").replace(/^\.pragma library.*$/m, "");
   const S: any = new Function(src + "; return { list, DEFAULT, get, valid, next };")();
-  expect(S.list.length).toBe(9);
+  expect(S.list.length).toBe(14);
+  expect(new Set(S.list.map((s: any) => s.id)).size).toBe(14);
+  for (const id of ["vector", "orbit", "metro", "press", "pulse"]) expect(S.valid(id)).toBe(true);
   expect(S.valid(S.DEFAULT)).toBe(true);
   expect(S.valid("nonexistent")).toBe(false);
   expect(S.get("nonexistent").id).toBe(S.DEFAULT);

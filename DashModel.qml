@@ -20,7 +20,7 @@ Item {
   property bool ready: false
   property string error: ""
   readonly property string collectorPath: decodeURIComponent(Qt.resolvedUrl("collector.ts").toString().replace(/^file:\/\//, ""))
-  readonly property string version: "0.3.1"
+  readonly property string version: "2.0.0"
 
   // --- layout store ------------------------------------------------------------
   // One file for every monitor: { "version": 1, "screens": { "DP-3": { panelId: {x,y,w,h} } } }.
@@ -28,15 +28,25 @@ Item {
   // move made in one shows in the other. Same layout whatever the theme.
   readonly property string layoutDir: Quickshell.env("HOME") + "/.config/omarchy/infodash"
   property var layouts: ({})
-  function layoutFor(screen) { return Layout.sanitize(root.layouts[screen]) }
+  // Keep each monitor's pre-2.0 layout intact until its owner edits it.
+  property var presets: ({})
+  function presetFor(screen) { return root.presets[screen] || (root.layouts[screen] ? "saved" : "telemetry") }
+  function layoutFor(screen) {
+    var mode = presetFor(screen)
+    return mode === "classic" ? Layout.classic() : mode === "saved" ? Layout.sanitize(root.layouts[screen]) : Layout.defaults()
+  }
+  function selectPreset(screen, mode) {
+    root.presets = Object.assign({}, root.presets, { [screen]: mode })
+    layoutFile.setText(JSON.stringify({ version: 1, screens: root.layouts, presets: root.presets }, null, 1))
+  }
   function commitLayout(screen, layout) {
     var all = {}
     for (var k in root.layouts) all[k] = root.layouts[k]
     all[screen] = layout
     root.layouts = all
-    layoutFile.setText(JSON.stringify({ version: 1, screens: all }, null, 1))
+    selectPreset(screen, "saved")
   }
-  function resetLayout(screen) { root.commitLayout(screen, Layout.defaults()) }
+  function resetLayout(screen) { root.selectPreset(screen, "telemetry") }
   Process { id: mkLayoutDir; command: ["mkdir", "-p", root.layoutDir]; running: true }
   FileView {
     id: layoutFile
@@ -46,7 +56,7 @@ Item {
     printErrors: false
     onFileChanged: reload()
     onLoaded: {
-      try { var o = JSON.parse(text()); if (o && typeof o.screens === "object" && o.screens !== null && !Array.isArray(o.screens)) root.layouts = o.screens } catch (e) {}
+      try { var o = JSON.parse(text()); if (o && typeof o.screens === "object" && o.screens !== null && !Array.isArray(o.screens)) { root.layouts = o.screens; root.presets = o.presets || {} } } catch (e) {}
     }
   }
 
