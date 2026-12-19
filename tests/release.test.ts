@@ -169,6 +169,6 @@ test("System Ledger THEME button opens the Omarchy theme picker, not the backgro
   const desk = read("Infodash.qml");
   const overlay = read("Overlay.qml");
   expect(view).toContain('label: ledger.compactH ? String(view.led.theme || "THEME").toUpperCase() : "THEME PICKER"; onClicked: view.themeSwitchRequested()');
-  expect(desk).toContain('onThemeSwitchRequested: Quickshell.execDetached(["omarchy-shell", "shell", "open", "omarchy.image-picker"');
-  expect(overlay).toContain('onThemeSwitchRequested: { root.close(); Quickshell.execDetached(["omarchy-shell", "shell", "open", "omarchy.image-picker"');
+  expect(desk).toContain('onThemeSwitchRequested: Quickshell.execDetached(["omarchy-shell", "shell", "summon", "omarchy.image-picker"');
+  expect(overlay).toContain('onThemeSwitchRequested: { root.close(); Quickshell.execDetached(["omarchy-shell", "shell", "summon", "omarchy.image-picker"');
 });

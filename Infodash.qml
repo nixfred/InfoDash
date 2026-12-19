@@ -276,7 +276,7 @@ Scope {
         visible: root.dashboardVisible
         animationsActive: root.dashboardVisible && !panel.fullscreenHere && panel.visible
         onBackgroundSwitchRequested: if (!bgSwitchProc.running) bgSwitchProc.running = true
-        onThemeSwitchRequested: Quickshell.execDetached(["omarchy-shell", "shell", "open", "omarchy.image-picker", "{\"source\":\"themes\"}"])
+        onThemeSwitchRequested: Quickshell.execDetached(["omarchy-shell", "shell", "summon", "omarchy.image-picker", "{\"source\":\"themes\"}"])
       }
     }
   }

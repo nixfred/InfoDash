@@ -143,7 +143,7 @@ Scope {
           interactive: true
           screenName: String(modelData.name || "")
           onBackgroundSwitchRequested: { root.close(); Quickshell.execDetached(["omarchy-shell", "background", "selector"]) }
-          onThemeSwitchRequested: { root.close(); Quickshell.execDetached(["omarchy-shell", "shell", "open", "omarchy.image-picker", "{\"source\":\"themes\"}"]) }
+          onThemeSwitchRequested: { root.close(); Quickshell.execDetached(["omarchy-shell", "shell", "summon", "omarchy.image-picker", "{\"source\":\"themes\"}"]) }
         }
       }
     }
