@@ -22,6 +22,7 @@ Item {
   property int bottomInset: 0
   property int leftInset: 0
   signal backgroundSwitchRequested()
+  signal themeSwitchRequested()
 
   // --- data (every section defaults to empty so the first frame never throws) --
   readonly property var s: desk && desk.snap ? desk.snap : ({})
@@ -798,7 +799,7 @@ Item {
         x: 0; width: ledger.bw * 0.130; spacing: ledger.colGap
         T { width: parent.width; text: "THEME"; sz: 9.5; u: view.u; mono: view.mono; c: view.dim; font.letterSpacing: 1.5 * view.u }
         T { visible: !ledger.compactH; width: parent.width; text: String(view.led.theme || "--").toUpperCase(); sz: 14; u: view.u; mono: view.mono; c: view.ink; font.letterSpacing: 1.5 * view.u }
-        HudButton { v: view; width: Math.min(implicitWidth, parent.width); height: ledger.btnH; label: ledger.compactH ? String(view.led.theme || "BG SWITCH").toUpperCase() : "BG SWITCHER"; onClicked: view.backgroundSwitchRequested() }
+        HudButton { v: view; width: Math.min(implicitWidth, parent.width); height: ledger.btnH; label: ledger.compactH ? String(view.led.theme || "THEME").toUpperCase() : "THEME PICKER"; onClicked: view.themeSwitchRequested() }
       }
       // TRANSPARENCY (real-time slider over wallpaper)
       Column {

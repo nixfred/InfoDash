@@ -163,3 +163,12 @@ test("SkinPicker previews skin on hover temporarily and only commits on click", 
   expect(picker).toContain("sp.v.desk.setSkin(modelData.id)");
   expect(view).toContain("picker.open && picker.previewSkinId !== \"\" ? picker.previewSkinId : (desk ? desk.skinId : Skins.DEFAULT)");
 });
+
+test("System Ledger THEME button opens the Omarchy theme picker, not the background switcher", () => {
+  const view = read("DashView.qml");
+  const desk = read("Infodash.qml");
+  const overlay = read("Overlay.qml");
+  expect(view).toContain('label: ledger.compactH ? String(view.led.theme || "THEME").toUpperCase() : "THEME PICKER"; onClicked: view.themeSwitchRequested()');
+  expect(desk).toContain('onThemeSwitchRequested: Quickshell.execDetached(["omarchy-shell", "shell", "open", "omarchy.image-picker"');
+  expect(overlay).toContain('onThemeSwitchRequested: { root.close(); Quickshell.execDetached(["omarchy-shell", "shell", "open", "omarchy.image-picker"');
+});
